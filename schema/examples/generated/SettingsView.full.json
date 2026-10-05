@@ -1,0 +1,26 @@
+{
+  "approval": {
+    "hold_seconds": 1,
+    "hold_seconds_max": 1,
+    "never_remote": [
+      "x"
+    ],
+    "presence_idle_seconds": 1
+  },
+  "notifications": {
+    "kinds": {
+      "k": true
+    },
+    "live_activity_enabled": true,
+    "lock_screen_redact": true,
+    "quiet_hours": "x",
+    "quiet_hours_allow_permissions": true,
+    "turn_completed_min_seconds": 1
+  },
+  "privacy": {
+    "live_activity_labels": "name",
+    "prompt_preview_chars": 1,
+    "retention_events_days": 1,
+    "turn_preview_chars": 1
+  }
+}

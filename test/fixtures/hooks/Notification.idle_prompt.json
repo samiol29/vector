@@ -1,0 +1,9 @@
+{
+  "cwd": "/tmp/vector-spike/proj",
+  "hook_event_name": "Notification",
+  "message": "Claude is waiting for your input",
+  "notification_type": "idle_prompt",
+  "scratchpad_dir": "/tmp/claude-redacted/scratchpad",
+  "session_id": "00000000-0000-4000-8000-000000000004",
+  "transcript_path": "/Users/USER/.claude/projects/-redacted-project/REDACTED_SESSION.jsonl"
+}

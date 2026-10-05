@@ -1,0 +1,15 @@
+{
+  "bridge_session_id": "x",
+  "claude_code_remote": "x",
+  "event": "x",
+  "ppid": 1,
+  "ppid_start": 1,
+  "raw": {
+    "k": "v"
+  },
+  "shim_mono": 1,
+  "shim_ts": "2026-10-05T08:41:02.113Z",
+  "truncated": true,
+  "type": "hook",
+  "v": 1
+}

@@ -1,0 +1,10 @@
+{
+  "cwd": "/tmp/vector-spike/proj",
+  "hook_event_name": "CwdChanged",
+  "new_cwd": "/private/tmp",
+  "old_cwd": "/tmp/vector-spike/proj",
+  "prompt_id": "00000000-0000-4000-8000-000000000013",
+  "scratchpad_dir": "/tmp/claude-redacted/scratchpad",
+  "session_id": "00000000-0000-4000-8000-000000000003",
+  "transcript_path": "/Users/USER/.claude/projects/-redacted-project/REDACTED_SESSION.jsonl"
+}

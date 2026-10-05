@@ -1,0 +1,66 @@
+{
+  "projects": [
+    {
+      "alias": "x",
+      "approval_policy": "remote_allowed",
+      "git": {
+        "ahead": 1,
+        "behind": 1,
+        "branch": "x",
+        "changed_files": [
+          {
+            "path": "x",
+            "xy": "x"
+          }
+        ],
+        "collected_at": "2026-10-05T08:41:02.113Z",
+        "conflicted": 1,
+        "error": "x",
+        "head_oid": "x",
+        "operation": "x",
+        "pr": {
+          "checks": "x",
+          "number": 1,
+          "review": "x",
+          "state": "x"
+        },
+        "recent_commits": [
+          {
+            "at": "2026-10-05T08:41:02.113Z",
+            "oid": "x",
+            "subject": "x"
+          }
+        ],
+        "repository_id": "x",
+        "staged": 1,
+        "unstaged": 1,
+        "untracked": 1,
+        "upstream": "x"
+      },
+      "health": "ok",
+      "id": "x",
+      "last_checks": [
+        {
+          "check_id": "x",
+          "dirty": true,
+          "exit_code": 1,
+          "finished_at": "2026-10-05T08:41:02.113Z",
+          "head_oid": "x",
+          "id": "x",
+          "output_tail": "x",
+          "project_id": "x",
+          "session_id": "x",
+          "started_at": "2026-10-05T08:41:02.113Z",
+          "state": "queued",
+          "trigger": "phone"
+        }
+      ],
+      "live_sessions": 1,
+      "name": "x",
+      "path": "x",
+      "pinned": true,
+      "pr_tracking": true,
+      "repository_id": "x"
+    }
+  ]
+}

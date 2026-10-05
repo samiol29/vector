@@ -1,0 +1,10 @@
+{
+  "settings": {
+    "live_activity_labels": "name",
+    "prompt_preview_chars": 1,
+    "retention_events_days": 1,
+    "turn_preview_chars": 1
+  },
+  "signature": "x",
+  "statement": "x"
+}

@@ -1,0 +1,131 @@
+{
+  "generated_at": "2026-10-05T08:41:02.113Z",
+  "health": {
+    "claude": {
+      "hooks_installed": true,
+      "hooks_missing": [
+        "x"
+      ],
+      "parse_errors_24h": 1,
+      "unknown_events_24h": 1,
+      "version": "x"
+    },
+    "daemon": {
+      "db": "ok",
+      "spool_pending": 1,
+      "started_at": "2026-10-05T08:41:02.113Z",
+      "uptime_s": 1,
+      "version": "x"
+    },
+    "degraded": true,
+    "mac": {
+      "hid_idle_s": 1,
+      "last_wake_at": "2026-10-05T08:41:02.113Z",
+      "on_ac": true,
+      "presence": "active"
+    },
+    "profile_expires_at": "2026-10-05T08:41:02.113Z",
+    "push": {
+      "alert_registrations": 1,
+      "apns": {
+        "jwt_age_s": 1,
+        "production": "ok",
+        "sandbox": "ok"
+      },
+      "failures_24h": 1,
+      "last_success_at": "2026-10-05T08:41:02.113Z",
+      "live_activity": {
+        "last_update_at": "2026-10-05T08:41:02.113Z",
+        "rotate_at": "2026-10-05T08:41:02.113Z",
+        "started_via": "push_to_start",
+        "state": "none"
+      },
+      "routes": {
+        "apns": 1,
+        "foreground": 1,
+        "none": 1
+      }
+    },
+    "sessions": {
+      "awaiting_permission": 1,
+      "live": 1,
+      "lost": 1,
+      "working": 1
+    },
+    "tailscale": {
+      "funnel": true,
+      "magicdns": "x",
+      "serve": "ok"
+    }
+  },
+  "last_seq": 1,
+  "pending_permissions": [
+    {
+      "agent_id": "x",
+      "branch": "x",
+      "decision": {
+        "decided_at": "2026-10-05T08:41:02.113Z",
+        "device_id": "x",
+        "device_name": "x",
+        "kind": "deny",
+        "note": "x"
+      },
+      "expires_at": "2026-10-05T08:41:02.113Z",
+      "hold_seconds": 1,
+      "id": "x",
+      "input_hash": "x",
+      "input_summary": {
+        "k": "v"
+      },
+      "mode_at_request": "default",
+      "mode_observed_at": "2026-10-05T08:41:02.113Z",
+      "offered": [
+        "deny"
+      ],
+      "outcome": "succeeded",
+      "project_name": "x",
+      "release_reason": "presence",
+      "requested_at": "2026-10-05T08:41:02.113Z",
+      "resolved_at": "2026-10-05T08:41:02.113Z",
+      "risk_flags": [
+        "x"
+      ],
+      "session_id": "x",
+      "session_title": "x",
+      "state": "pending",
+      "suggestions": {
+        "k": "v"
+      },
+      "tool_name": "x"
+    }
+  ],
+  "sessions": [
+    {
+      "ahead": 1,
+      "behind": 1,
+      "branch": "x",
+      "bridge_session_id": "x",
+      "changed_files": 1,
+      "claude_session_id": "x",
+      "contended": true,
+      "current_activity": "x",
+      "cwd": "x",
+      "end_reason": "x",
+      "ended_at": "2026-10-05T08:41:02.113Z",
+      "id": "x",
+      "last_event_at": "2026-10-05T08:41:02.113Z",
+      "model": "x",
+      "pending_permissions": 1,
+      "permission_mode": "default",
+      "permission_mode_observed_at": "2026-10-05T08:41:02.113Z",
+      "project_id": "x",
+      "project_name": "x",
+      "remote_control_url": "x",
+      "start_source": "x",
+      "started_at": "2026-10-05T08:41:02.113Z",
+      "status": "idle",
+      "status_reason": "x",
+      "title": "x"
+    }
+  ]
+}

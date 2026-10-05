@@ -1,0 +1,14 @@
+{
+  "check_id": "x",
+  "dirty": true,
+  "exit_code": 1,
+  "finished_at": "2026-10-05T08:41:02.113Z",
+  "head_oid": "x",
+  "id": "x",
+  "output_tail": "x",
+  "project_id": "x",
+  "session_id": "x",
+  "started_at": "2026-10-05T08:41:02.113Z",
+  "state": "queued",
+  "trigger": "phone"
+}

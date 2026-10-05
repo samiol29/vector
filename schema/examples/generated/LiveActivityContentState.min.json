@@ -1,0 +1,15 @@
+{
+  "awaiting": 1,
+  "failed": 1,
+  "needs_input": 1,
+  "rows": [
+    {
+      "label": "x",
+      "since": "2026-10-05T08:41:02.113Z",
+      "status": "working"
+    }
+  ],
+  "updated_at": "2026-10-05T08:41:02.113Z",
+  "v": 1,
+  "working": 1
+}

@@ -1,0 +1,32 @@
+{
+  "next_cursor": "x",
+  "sessions": [
+    {
+      "ahead": 1,
+      "behind": 1,
+      "branch": "x",
+      "bridge_session_id": "x",
+      "changed_files": 1,
+      "claude_session_id": "x",
+      "contended": true,
+      "current_activity": "x",
+      "cwd": "x",
+      "end_reason": "x",
+      "ended_at": "2026-10-05T08:41:02.113Z",
+      "id": "x",
+      "last_event_at": "2026-10-05T08:41:02.113Z",
+      "model": "x",
+      "pending_permissions": 1,
+      "permission_mode": "default",
+      "permission_mode_observed_at": "2026-10-05T08:41:02.113Z",
+      "project_id": "x",
+      "project_name": "x",
+      "remote_control_url": "x",
+      "start_source": "x",
+      "started_at": "2026-10-05T08:41:02.113Z",
+      "status": "idle",
+      "status_reason": "x",
+      "title": "x"
+    }
+  ]
+}

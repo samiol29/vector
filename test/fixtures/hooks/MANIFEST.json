@@ -1,0 +1,255 @@
+{
+  "claude_code_version": "2.1.289",
+  "generated_from": "Phase 0 spike hookdump logs (redacted)",
+  "fixtures": {
+    "SessionStart.startup.json": {
+      "keys": [
+        "cwd",
+        "hook_event_name",
+        "model",
+        "scratchpad_dir",
+        "session_id",
+        "source",
+        "transcript_path"
+      ]
+    },
+    "SessionStart.compact.json": {
+      "keys": [
+        "cwd",
+        "hook_event_name",
+        "model",
+        "prompt_id",
+        "scratchpad_dir",
+        "session_id",
+        "source",
+        "transcript_path"
+      ]
+    },
+    "SessionStart.clear.json": {
+      "keys": [
+        "cwd",
+        "hook_event_name",
+        "scratchpad_dir",
+        "session_id",
+        "source",
+        "transcript_path"
+      ]
+    },
+    "SessionEnd.clear.json": {
+      "keys": [
+        "cwd",
+        "hook_event_name",
+        "prompt_id",
+        "reason",
+        "scratchpad_dir",
+        "session_id",
+        "transcript_path"
+      ]
+    },
+    "SessionEnd.prompt_input_exit.json": {
+      "keys": [
+        "cwd",
+        "hook_event_name",
+        "prompt_id",
+        "reason",
+        "scratchpad_dir",
+        "session_id",
+        "transcript_path"
+      ]
+    },
+    "UserPromptSubmit.default.json": {
+      "keys": [
+        "cwd",
+        "hook_event_name",
+        "permission_mode",
+        "prompt",
+        "prompt_id",
+        "scratchpad_dir",
+        "session_id",
+        "transcript_path"
+      ]
+    },
+    "PreToolUse.Bash.json": {
+      "keys": [
+        "cwd",
+        "effort",
+        "hook_event_name",
+        "permission_mode",
+        "prompt_id",
+        "scratchpad_dir",
+        "session_id",
+        "tool_input",
+        "tool_name",
+        "tool_use_id",
+        "transcript_path"
+      ]
+    },
+    "PostToolUse.Bash.json": {
+      "keys": [
+        "cwd",
+        "duration_ms",
+        "effort",
+        "hook_event_name",
+        "permission_mode",
+        "prompt_id",
+        "scratchpad_dir",
+        "session_id",
+        "tool_input",
+        "tool_name",
+        "tool_response",
+        "tool_use_id",
+        "transcript_path"
+      ]
+    },
+    "PostToolUseFailure.Bash.json": {
+      "keys": [
+        "cwd",
+        "duration_ms",
+        "effort",
+        "error",
+        "hook_event_name",
+        "is_interrupt",
+        "permission_mode",
+        "prompt_id",
+        "scratchpad_dir",
+        "session_id",
+        "tool_input",
+        "tool_name",
+        "tool_use_id",
+        "transcript_path"
+      ]
+    },
+    "PermissionRequest.Bash.json": {
+      "keys": [
+        "cwd",
+        "effort",
+        "hook_event_name",
+        "permission_mode",
+        "permission_suggestions",
+        "prompt_id",
+        "scratchpad_dir",
+        "session_id",
+        "tool_input",
+        "tool_name",
+        "transcript_path"
+      ]
+    },
+    "Notification.permission_prompt.json": {
+      "keys": [
+        "cwd",
+        "hook_event_name",
+        "message",
+        "notification_type",
+        "prompt_id",
+        "scratchpad_dir",
+        "session_id",
+        "transcript_path"
+      ]
+    },
+    "Notification.idle_prompt.json": {
+      "keys": [
+        "cwd",
+        "hook_event_name",
+        "message",
+        "notification_type",
+        "scratchpad_dir",
+        "session_id",
+        "transcript_path"
+      ]
+    },
+    "Stop.default.json": {
+      "keys": [
+        "background_tasks",
+        "cwd",
+        "effort",
+        "hook_event_name",
+        "last_assistant_message",
+        "permission_mode",
+        "prompt_id",
+        "scratchpad_dir",
+        "session_crons",
+        "session_id",
+        "stop_hook_active",
+        "transcript_path"
+      ]
+    },
+    "SubagentStart.general-purpose.json": {
+      "keys": [
+        "agent_id",
+        "agent_type",
+        "cwd",
+        "hook_event_name",
+        "prompt_id",
+        "scratchpad_dir",
+        "session_id",
+        "transcript_path"
+      ]
+    },
+    "SubagentStop.real.json": {
+      "keys": [
+        "agent_id",
+        "agent_transcript_path",
+        "agent_type",
+        "background_tasks",
+        "cwd",
+        "effort",
+        "hook_event_name",
+        "last_assistant_message",
+        "permission_mode",
+        "prompt_id",
+        "scratchpad_dir",
+        "session_crons",
+        "session_id",
+        "stop_hook_active",
+        "transcript_path"
+      ]
+    },
+    "SubagentStop.internal_untyped.json": {
+      "keys": [
+        "agent_id",
+        "agent_transcript_path",
+        "agent_type",
+        "background_tasks",
+        "cwd",
+        "effort",
+        "hook_event_name",
+        "last_assistant_message",
+        "permission_mode",
+        "prompt_id",
+        "scratchpad_dir",
+        "session_crons",
+        "session_id",
+        "stop_hook_active",
+        "transcript_path"
+      ]
+    },
+    "CwdChanged.default.json": {
+      "keys": [
+        "cwd",
+        "hook_event_name",
+        "new_cwd",
+        "old_cwd",
+        "prompt_id",
+        "scratchpad_dir",
+        "session_id",
+        "transcript_path"
+      ]
+    },
+    "PreCompact.manual.json": {
+      "keys": [
+        "custom_instructions",
+        "cwd",
+        "hook_event_name",
+        "prompt_id",
+        "scratchpad_dir",
+        "session_id",
+        "transcript_path",
+        "trigger"
+      ]
+    }
+  },
+  "missing": [
+    "StopFailure (could not be induced)",
+    "PermissionDenied (could not be induced)"
+  ]
+}

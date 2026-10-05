@@ -1,0 +1,10 @@
+{
+  "kinds": {
+    "k": true
+  },
+  "live_activity_enabled": true,
+  "lock_screen_redact": true,
+  "quiet_hours": "x",
+  "quiet_hours_allow_permissions": true,
+  "turn_completed_min_seconds": 1
+}

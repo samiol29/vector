@@ -1,0 +1,26 @@
+{
+  "cwd": "/tmp/vector-spike/proj",
+  "duration_ms": 104,
+  "effort": {
+    "level": "medium"
+  },
+  "hook_event_name": "PostToolUse",
+  "permission_mode": "default",
+  "prompt_id": "00000000-0000-4000-8000-000000000007",
+  "scratchpad_dir": "/tmp/claude-redacted/scratchpad",
+  "session_id": "00000000-0000-4000-8000-000000000001",
+  "tool_input": {
+    "command": "python3 -c \"open('e4-file.txt','w').write('x')\"",
+    "description": "Write 'x' to e4-file.txt"
+  },
+  "tool_name": "Bash",
+  "tool_response": {
+    "interrupted": false,
+    "isImage": false,
+    "noOutputExpected": false,
+    "stderr": "\u00abredacted:0 chars\u00bb",
+    "stdout": "\u00abredacted:0 chars\u00bb"
+  },
+  "tool_use_id": "toolu_REDACTED01",
+  "transcript_path": "/Users/USER/.claude/projects/-redacted-project/REDACTED_SESSION.jsonl"
+}

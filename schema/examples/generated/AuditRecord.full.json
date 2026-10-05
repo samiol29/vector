@@ -1,0 +1,19 @@
+{
+  "action": "x",
+  "actor_kind": "device",
+  "at": "2026-10-05T08:41:02.113Z",
+  "detail": {
+    "k": "v"
+  },
+  "device_id": "x",
+  "id": "x",
+  "remote_addr": "x",
+  "result": "x",
+  "signature_status": "verified",
+  "signing_key_purpose": "device",
+  "statement": {
+    "k": "v"
+  },
+  "target": "x",
+  "ts_user_login": "x"
+}

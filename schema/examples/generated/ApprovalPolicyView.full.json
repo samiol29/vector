@@ -1,0 +1,8 @@
+{
+  "hold_seconds": 1,
+  "hold_seconds_max": 1,
+  "never_remote": [
+    "x"
+  ],
+  "presence_idle_seconds": 1
+}

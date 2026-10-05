@@ -1,0 +1,9 @@
+{
+  "daemon_version": "x",
+  "hold_seconds": 1,
+  "output": {
+    "k": "v"
+  },
+  "type": "permission_ack",
+  "v": 1
+}

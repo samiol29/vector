@@ -1,0 +1,21 @@
+{
+  "alert_registrations": 1,
+  "apns": {
+    "jwt_age_s": 1,
+    "production": "ok",
+    "sandbox": "ok"
+  },
+  "failures_24h": 1,
+  "last_success_at": "2026-10-05T08:41:02.113Z",
+  "live_activity": {
+    "last_update_at": "2026-10-05T08:41:02.113Z",
+    "rotate_at": "2026-10-05T08:41:02.113Z",
+    "started_via": "push_to_start",
+    "state": "none"
+  },
+  "routes": {
+    "apns": 1,
+    "foreground": 1,
+    "none": 1
+  }
+}

@@ -1,0 +1,58 @@
+{
+  "claude": {
+    "hooks_installed": true,
+    "hooks_missing": [
+      "x"
+    ],
+    "parse_errors_24h": 1,
+    "unknown_events_24h": 1,
+    "version": "x"
+  },
+  "daemon": {
+    "db": "ok",
+    "spool_pending": 1,
+    "started_at": "2026-10-05T08:41:02.113Z",
+    "uptime_s": 1,
+    "version": "x"
+  },
+  "degraded": true,
+  "mac": {
+    "hid_idle_s": 1,
+    "last_wake_at": "2026-10-05T08:41:02.113Z",
+    "on_ac": true,
+    "presence": "active"
+  },
+  "profile_expires_at": "2026-10-05T08:41:02.113Z",
+  "push": {
+    "alert_registrations": 1,
+    "apns": {
+      "jwt_age_s": 1,
+      "production": "ok",
+      "sandbox": "ok"
+    },
+    "failures_24h": 1,
+    "last_success_at": "2026-10-05T08:41:02.113Z",
+    "live_activity": {
+      "last_update_at": "2026-10-05T08:41:02.113Z",
+      "rotate_at": "2026-10-05T08:41:02.113Z",
+      "started_via": "push_to_start",
+      "state": "none"
+    },
+    "routes": {
+      "apns": 1,
+      "foreground": 1,
+      "none": 1
+    }
+  },
+  "sessions": {
+    "awaiting_permission": 1,
+    "live": 1,
+    "lost": 1,
+    "working": 1
+  },
+  "tailscale": {
+    "funnel": true,
+    "magicdns": "x",
+    "serve": "ok"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "id": "x",
+  "kind": "test",
+  "name": "x",
+  "project_id": "x",
+  "remote_trigger": true,
+  "timeout_s": 1
+}

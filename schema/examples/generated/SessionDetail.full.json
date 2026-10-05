@@ -1,0 +1,136 @@
+{
+  "git": {
+    "ahead": 1,
+    "behind": 1,
+    "branch": "x",
+    "changed_files": [
+      {
+        "path": "x",
+        "xy": "x"
+      }
+    ],
+    "collected_at": "2026-10-05T08:41:02.113Z",
+    "conflicted": 1,
+    "error": "x",
+    "head_oid": "x",
+    "operation": "x",
+    "pr": {
+      "checks": "x",
+      "number": 1,
+      "review": "x",
+      "state": "x"
+    },
+    "recent_commits": [
+      {
+        "at": "2026-10-05T08:41:02.113Z",
+        "oid": "x",
+        "subject": "x"
+      }
+    ],
+    "repository_id": "x",
+    "staged": 1,
+    "unstaged": 1,
+    "untracked": 1,
+    "upstream": "x"
+  },
+  "latest_checks": [
+    {
+      "check_id": "x",
+      "dirty": true,
+      "exit_code": 1,
+      "finished_at": "2026-10-05T08:41:02.113Z",
+      "head_oid": "x",
+      "id": "x",
+      "output_tail": "x",
+      "project_id": "x",
+      "session_id": "x",
+      "started_at": "2026-10-05T08:41:02.113Z",
+      "state": "queued",
+      "trigger": "phone"
+    }
+  ],
+  "mode_observations": [
+    {
+      "changed": true,
+      "mode": "x",
+      "observed_at": "2026-10-05T08:41:02.113Z",
+      "via_event": "x"
+    }
+  ],
+  "pending_permissions": [
+    {
+      "agent_id": "x",
+      "branch": "x",
+      "decision": {
+        "decided_at": "2026-10-05T08:41:02.113Z",
+        "device_id": "x",
+        "device_name": "x",
+        "kind": "deny",
+        "note": "x"
+      },
+      "expires_at": "2026-10-05T08:41:02.113Z",
+      "hold_seconds": 1,
+      "id": "x",
+      "input_hash": "x",
+      "input_summary": {
+        "k": "v"
+      },
+      "mode_at_request": "default",
+      "mode_observed_at": "2026-10-05T08:41:02.113Z",
+      "offered": [
+        "deny"
+      ],
+      "outcome": "succeeded",
+      "project_name": "x",
+      "release_reason": "presence",
+      "requested_at": "2026-10-05T08:41:02.113Z",
+      "resolved_at": "2026-10-05T08:41:02.113Z",
+      "risk_flags": [
+        "x"
+      ],
+      "session_id": "x",
+      "session_title": "x",
+      "state": "pending",
+      "suggestions": {
+        "k": "v"
+      },
+      "tool_name": "x"
+    }
+  ],
+  "session": {
+    "ahead": 1,
+    "behind": 1,
+    "branch": "x",
+    "bridge_session_id": "x",
+    "changed_files": 1,
+    "claude_session_id": "x",
+    "contended": true,
+    "current_activity": "x",
+    "cwd": "x",
+    "end_reason": "x",
+    "ended_at": "2026-10-05T08:41:02.113Z",
+    "id": "x",
+    "last_event_at": "2026-10-05T08:41:02.113Z",
+    "model": "x",
+    "pending_permissions": 1,
+    "permission_mode": "default",
+    "permission_mode_observed_at": "2026-10-05T08:41:02.113Z",
+    "project_id": "x",
+    "project_name": "x",
+    "remote_control_url": "x",
+    "start_source": "x",
+    "started_at": "2026-10-05T08:41:02.113Z",
+    "status": "idle",
+    "status_reason": "x",
+    "title": "x"
+  },
+  "subagents": [
+    {
+      "agent_id": "x",
+      "agent_type": "x",
+      "ended_at": "2026-10-05T08:41:02.113Z",
+      "started_at": "2026-10-05T08:41:02.113Z",
+      "status": "running"
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "adapter": "x",
+  "agent_id": "x",
+  "claude_session_id": "x",
+  "kind": "claude_hook",
+  "name": "x",
+  "tool_use_id": "x"
+}

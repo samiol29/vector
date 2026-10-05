@@ -1,0 +1,27 @@
+{
+  "agent_id": "a0000000000000001",
+  "agent_transcript_path": "/Users/USER/.claude/projects/-redacted-project/REDACTED_SESSION.jsonl",
+  "agent_type": "general-purpose",
+  "background_tasks": [
+    {
+      "agent_type": "general-purpose",
+      "description": "Read package.json name",
+      "id": "ae2039f7fee439c64",
+      "status": "running",
+      "type": "subagent"
+    }
+  ],
+  "cwd": "/tmp/vector-spike/proj",
+  "effort": {
+    "level": "medium"
+  },
+  "hook_event_name": "SubagentStop",
+  "last_assistant_message": "\u00abredacted:1 chars\u00bb",
+  "permission_mode": "default",
+  "prompt_id": "00000000-0000-4000-8000-000000000012",
+  "scratchpad_dir": "/tmp/claude-redacted/scratchpad",
+  "session_crons": [],
+  "session_id": "00000000-0000-4000-8000-000000000003",
+  "stop_hook_active": false,
+  "transcript_path": "/Users/USER/.claude/projects/-redacted-project/REDACTED_SESSION.jsonl"
+}

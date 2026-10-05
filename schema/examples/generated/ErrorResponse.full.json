@@ -1,0 +1,9 @@
+{
+  "error": {
+    "code": "unauthorized",
+    "current": {
+      "k": "v"
+    },
+    "message": "x"
+  }
+}

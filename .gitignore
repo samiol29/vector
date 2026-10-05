@@ -1,0 +1,20 @@
+.DS_Store
+dist/
+*.db
+*.db-wal
+*.db-shm
+*.test
+coverage.out
+# secrets must never be committed
+*.p8
+AuthKey_*
+.env
+.env.*
+# Xcode / SwiftPM
+.build/
+DerivedData/
+build/
+xcuserdata/
+*.xcuserstate
+# Phase 0 throwaway outputs
+spike/phase0/ios/build/

@@ -42,6 +42,7 @@ Evidence tags used throughout:
 | §21 | Apple Developer Program agreement and Apple frameworks added; PWA/WebAuthn/Web Push libraries removed | — |
 | §22 | Final statement updated | — |
 | §23 | `docs/ios.md`, `docs/push.md` added | — |
+| rev 3.1 (implementation start): §17 `Arbiter` interface (`OnNativeShown` → `OnNativeAnswered`, `OnShimClosed`) aligned with §7.2; §10.5 gains the `permission_ack` frame that carries the server-provided hold; §10.3/§10.4 field names fixed by `schema/vector.schema.json` | Contradictions found while implementing phase 1 | no behaviour change |
 | rev 3: §0.1, §1 rows, §2.2, §2.4 (U1, U2, U8, U11, U12), §3, §5.3, §5.4, §6.1, §6.2, §7.2, §7.4, §8, §9.2, §13, §14, §15, §16, §18, §19, §20.2, §21, §22 | Capability model (free Personal Team baseline); head-start/native-answer/delivered permission semantics; bridge-id latch; compact lineage; internal SubagentStop filter; interrupt → idle; naming | Phase 0 results and owner decisions (free Personal Team, standard Tailscale control plane, Vector naming) |
 
 Sections not listed (§2.1–§2.3, §5, §6.1, §6.2, §6.5, §7.4, §9.1, §9.3, §10.5, §12) are unchanged from revision 1, with one unrelated consistency fix: the §2.2 row for `SessionEnd` now says "sync, 2 s" to match §5.2 (revision 1 said async in the table and sync in §5.2; §5.2 was correct).
@@ -1397,7 +1398,7 @@ type Adapter interface  { Name() string; Normalize(raw json.RawMessage, meta ipc
 type Arbiter interface {
     Request(ctx context.Context, req PermissionInput) (hookOutput json.RawMessage /*nil=no decision*/, err error) // blocks up to hold
     Decide(ctx context.Context, id string, d VerifiedDecision, actor Actor) (Result, error)                   // CAS; d already signature-checked
-    OnNativeShown(sessionID string); OnPresence(active bool); OnSessionGone(sessionID string)
+    OnNativeAnswered(sessionID, toolName, inputHash string) /* PostToolUse/Failure, §7.2 c */; OnShimClosed(requestID string) /* §7.2 e */; OnPresence(active bool); OnSessionGone(sessionID string)
 }
 type Verifier interface { // auth/devicekey
     VerifyStatement(ctx context.Context, raw []byte, sigDER []byte, purpose Purpose) (Statement, DeviceKey, error)

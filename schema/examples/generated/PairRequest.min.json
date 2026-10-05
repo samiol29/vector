@@ -1,0 +1,19 @@
+{
+  "app_version": "x",
+  "approval_key": {
+    "access_control": "x",
+    "public_key": "x"
+  },
+  "code": "x",
+  "device_key": {
+    "access_control": "x",
+    "public_key": "x"
+  },
+  "device_name": "x",
+  "model": "x",
+  "os_version": "x",
+  "proofs": {
+    "approval_sig": "x",
+    "device_sig": "x"
+  }
+}

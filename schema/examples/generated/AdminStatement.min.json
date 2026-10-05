@@ -1,0 +1,11 @@
+{
+  "action": "x",
+  "challenge": "x",
+  "device_id": "x",
+  "issued_at": 1,
+  "key": "device",
+  "params_sha256": "x",
+  "target": "x",
+  "typ": "vector.admin",
+  "v": 1
+}

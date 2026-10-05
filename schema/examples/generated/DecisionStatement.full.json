@@ -1,0 +1,12 @@
+{
+  "challenge": "x",
+  "device_id": "x",
+  "input_hash": "x",
+  "issued_at": 1,
+  "key": "device",
+  "kind": "deny",
+  "note_sha256": "x",
+  "request_id": "x",
+  "typ": "vector.decision",
+  "v": 1
+}

@@ -1,0 +1,9 @@
+{
+  "settings": {
+    "approval_policy": "remote_allowed",
+    "pinned": true,
+    "pr_tracking": true
+  },
+  "signature": "x",
+  "statement": "x"
+}

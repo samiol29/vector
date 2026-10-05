@@ -1,0 +1,24 @@
+included:
+  - Packages
+excluded:
+  - Packages/VectorKit/.build
+  - "**/*.generated.swift"
+disabled_rules:
+  - identifier_name       # contract field names mirror the wire schema
+  - nesting
+opt_in_rules:
+  - empty_count
+  - closure_spacing
+  - sorted_imports
+line_length:
+  warning: 160
+  error: 220
+file_length:
+  warning: 600
+  error: 1200
+type_body_length:
+  warning: 400
+  error: 800
+function_body_length:
+  warning: 80
+  error: 160

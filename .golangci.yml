@@ -1,0 +1,41 @@
+version: "2"
+run:
+  timeout: 5m
+  tests: true
+linters:
+  default: none
+  enable:
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+    - errorlint
+    - bodyclose
+    - gosec
+    - misspell
+    - unconvert
+    - nilerr
+    - noctx
+  settings:
+    errcheck:
+      exclude-functions:
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+    gosec:
+      excludes:
+        - G304   # file paths come from our own config and fixed directories
+        - G204   # fixed argv exec (git, ioreg, tailscale, configured checks) is the documented design
+        - G115   # integer conversions are range-checked where it matters (ids, pids)
+  exclusions:
+    generated: lax
+    paths:
+      - spike
+      - ios
+    rules:
+      - path: _test\.go
+        linters: [gosec, errcheck, noctx]
+formatters:
+  enable:
+    - gofmt

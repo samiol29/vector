@@ -1,0 +1,198 @@
+// Package archtest enforces the module-boundary rules from spec §17 and a few security invariants as
+// ordinary tests, so a violation fails CI instead of surviving review. Rules for packages that do not
+// exist yet are skipped; they start applying the moment the package is created.
+package archtest
+
+import (
+	"go/parser"
+	"go/token"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+)
+
+const modulePath = "github.com/samiol29/vector/"
+
+// repoRoot returns the repository root (two levels above this package).
+func repoRoot(t testing.TB) string {
+	t.Helper()
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+// importsOf returns the set of imports (non-test files only) of the package in dir.
+func importsOf(t testing.TB, dir string) map[string]bool {
+	t.Helper()
+	out := map[string]bool{}
+	files, _ := filepath.Glob(filepath.Join(dir, "*.go"))
+	fset := token.NewFileSet()
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		af, err := parser.ParseFile(fset, f, nil, parser.ImportsOnly)
+		if err != nil {
+			t.Fatalf("%s: %v", f, err)
+		}
+		for _, im := range af.Imports {
+			out[strings.Trim(im.Path.Value, `"`)] = true
+		}
+	}
+	return out
+}
+
+func isStdlib(p string) bool { return !strings.Contains(strings.Split(p, "/")[0], ".") }
+
+func exists(dir string) bool { st, err := os.Stat(dir); return err == nil && st.IsDir() }
+
+type rule struct {
+	pkg          string   // directory relative to internal/
+	allowOnly    []string // if non-nil: imports must be stdlib or in this list (relative to internal/)
+	forbid       []string // imports (relative to internal/ or full path) that must not appear
+	noThirdParty bool     // stdlib (plus allowOnly) only
+	why          string
+}
+
+var rules = []rule{
+	{pkg: "contract", noThirdParty: true, allowOnly: []string{}, why: "generated wire types depend on nothing internal"},
+	{pkg: "events", allowOnly: []string{"contract"}, why: "events know only the wire types"},
+	{pkg: "ipc", noThirdParty: true, allowOnly: []string{"contract"}, why: "frame codec is shared by the shim and the daemon"},
+	{pkg: "hookshim", noThirdParty: true, allowOnly: []string{"ipc"}, why: "§17: hookshim imports only ipc frame types + stdlib (it runs on every hook event and must start fast)"},
+	{pkg: "apns", forbid: []string{"events", "sessions", "store", "notify", "liveactivity", "arbiter", "api"}, why: "§17: apns knows nothing about events; notify and liveactivity hand it fully formed requests"},
+	{pkg: "api", forbid: []string{"store/writer"}, why: "§17: api never imports store write methods; it calls arbiter, checks, auth and notify services"},
+	{pkg: "auth/devicekey", forbid: []string{"store", "api", "arbiter"}, why: "signature verification is pure and testable without storage"},
+	{pkg: "redact", noThirdParty: true, allowOnly: []string{}, why: "redaction is a leaf package applied everywhere"},
+}
+
+func TestModuleBoundaries(t *testing.T) {
+	root := repoRoot(t)
+	for _, r := range rules {
+		dir := filepath.Join(root, "internal", filepath.FromSlash(r.pkg))
+		if !exists(dir) {
+			continue
+		}
+		imps := importsOf(t, dir)
+		var bad []string
+		for imp := range imps {
+			if isStdlib(imp) {
+				continue
+			}
+			if !strings.HasPrefix(imp, modulePath) {
+				if r.noThirdParty {
+					bad = append(bad, imp)
+				}
+				continue
+			}
+			rel := strings.TrimPrefix(strings.TrimPrefix(imp, modulePath), "internal/")
+			if r.allowOnly != nil {
+				allowed := false
+				for _, a := range r.allowOnly {
+					if rel == a {
+						allowed = true
+					}
+				}
+				if !allowed {
+					bad = append(bad, imp)
+				}
+			}
+			for _, f := range r.forbid {
+				if rel == f || strings.HasPrefix(rel, f+"/") {
+					bad = append(bad, imp)
+				}
+			}
+		}
+		if len(bad) > 0 {
+			sort.Strings(bad)
+			t.Errorf("internal/%s must not import %v\n  rule: %s", r.pkg, bad, r.why)
+		}
+	}
+}
+
+// §17: "Only store/writer opens a write connection."
+func TestOnlyStoreOpensDatabases(t *testing.T) {
+	root := repoRoot(t)
+	allowed := []string{"internal/store/", "tools/"}
+	err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(root, p)
+		if d.IsDir() && (strings.HasPrefix(rel, "spike") || strings.HasPrefix(rel, "ios") || rel == ".git" || strings.HasPrefix(rel, "test/fixtures")) {
+			return filepath.SkipDir
+		}
+		if d.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
+			return nil
+		}
+		b, _ := os.ReadFile(p)
+		if strings.Contains(string(b), "sql.Open(") {
+			for _, a := range allowed {
+				if strings.HasPrefix(rel, a) {
+					return nil
+				}
+			}
+			t.Errorf("%s opens a database outside internal/store", rel)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// §11.2 / §7.1: nothing may spawn a shell, send keystrokes, or capture the screen.
+func TestNoShellOrControlSurfaces(t *testing.T) {
+	root := repoRoot(t)
+	forbidden := []string{`"os/exec"`}
+	allowExec := []string{"internal/gitc/", "internal/checks/", "internal/presence/", "internal/platform/", "internal/sessions/", "internal/health/", "internal/claude/settings/", "cmd/", "tools/", "internal/archtest/"}
+	banned := []string{"osascript", "CGEventPost", "screencapture", "/usr/bin/script", "TIOCSTI", "forkpty", "openpty"}
+	err := filepath.WalkDir(filepath.Join(root, "internal"), func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
+			return nil
+		}
+		rel, _ := filepath.Rel(root, p)
+		b, _ := os.ReadFile(p)
+		s := string(b)
+		for _, bn := range banned {
+			if strings.Contains(s, bn) && !strings.HasPrefix(rel, "internal/archtest/") {
+				t.Errorf("%s references %q, which the spec forbids", rel, bn)
+			}
+		}
+		for _, f := range forbidden {
+			if strings.Contains(s, f) {
+				ok := false
+				for _, a := range allowExec {
+					if strings.HasPrefix(rel, a) {
+						ok = true
+					}
+				}
+				if !ok {
+					t.Errorf("%s imports %s outside the packages allowed to run fixed commands", rel, f)
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGeneratedContractsAreUpToDate(t *testing.T) {
+	if testing.Short() {
+		t.Skip("short mode")
+	}
+	cmd := exec.Command("go", "run", "./tools/contractgen", "-check")
+	cmd.Dir = repoRoot(t)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("generated contracts are stale (run `make contracts`):\n%s", out)
+	}
+}

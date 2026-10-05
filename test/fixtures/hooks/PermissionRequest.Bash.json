@@ -1,0 +1,30 @@
+{
+  "cwd": "/tmp/vector-spike/proj",
+  "effort": {
+    "level": "medium"
+  },
+  "hook_event_name": "PermissionRequest",
+  "permission_mode": "default",
+  "permission_suggestions": [
+    {
+      "behavior": "allow",
+      "destination": "localSettings",
+      "rules": [
+        {
+          "ruleContent": "python3 -c \"open('e4-file.txt','w').write('x')\"",
+          "toolName": "Bash"
+        }
+      ],
+      "type": "addRules"
+    }
+  ],
+  "prompt_id": "00000000-0000-4000-8000-000000000007",
+  "scratchpad_dir": "/tmp/claude-redacted/scratchpad",
+  "session_id": "00000000-0000-4000-8000-000000000001",
+  "tool_input": {
+    "command": "python3 -c \"open('e4-file.txt','w').write('x')\"",
+    "description": "Write 'x' to e4-file.txt"
+  },
+  "tool_name": "Bash",
+  "transcript_path": "/Users/USER/.claude/projects/-redacted-project/REDACTED_SESSION.jsonl"
+}

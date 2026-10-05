@@ -1,0 +1,3651 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://vector.local/schema/vector.schema.json",
+ "title": "Vector contracts",
+ "description": "Source of truth for Go and Swift contract types. Regenerate with `make contracts`.",
+ "x-event-types": {
+  "session.started": {
+   "data": "DataSessionStarted",
+   "severity": "info"
+  },
+  "session.ended": {
+   "data": "DataSessionEnded",
+   "severity": "info"
+  },
+  "session.process_lost": {
+   "data": "DataSessionProcessLost",
+   "severity": "warning"
+  },
+  "session.process_changed": {
+   "data": "DataSessionProcessChanged",
+   "severity": "notice"
+  },
+  "session.discovered": {
+   "data": "DataSessionDiscovered",
+   "severity": "debug"
+  },
+  "prompt.submitted": {
+   "data": "DataPromptSubmitted",
+   "severity": "info"
+  },
+  "tool.started": {
+   "data": "DataToolStarted",
+   "severity": "info"
+  },
+  "tool.succeeded": {
+   "data": "DataToolSucceeded",
+   "severity": "debug"
+  },
+  "tool.failed": {
+   "data": "DataToolFailed",
+   "severity": "warning"
+  },
+  "permission.requested": {
+   "data": "DataPermissionRequested",
+   "severity": "notice"
+  },
+  "permission.delivered": {
+   "data": "DataPermissionDelivered",
+   "severity": "notice"
+  },
+  "permission.outcome": {
+   "data": "DataPermissionOutcome",
+   "severity": "info"
+  },
+  "permission.released": {
+   "data": "DataPermissionReleased",
+   "severity": "notice"
+  },
+  "permission.abandoned": {
+   "data": "DataPermissionAbandoned",
+   "severity": "warning"
+  },
+  "permission.auto_denied": {
+   "data": "DataPermissionAutoDenied",
+   "severity": "warning"
+  },
+  "mode.changed": {
+   "data": "DataModeChanged",
+   "severity": "notice"
+  },
+  "attention.needed": {
+   "data": "DataAttentionNeeded",
+   "severity": "notice"
+  },
+  "turn.completed": {
+   "data": "DataTurnCompleted",
+   "severity": "info"
+  },
+  "turn.failed": {
+   "data": "DataTurnFailed",
+   "severity": "warning"
+  },
+  "subagent.started": {
+   "data": "DataSubagent",
+   "severity": "info"
+  },
+  "subagent.completed": {
+   "data": "DataSubagent",
+   "severity": "info"
+  },
+  "context.compacting": {
+   "data": "DataContextCompacting",
+   "severity": "debug"
+  },
+  "context.compacted": {
+   "data": "DataContextCompacted",
+   "severity": "debug"
+  },
+  "cwd.changed": {
+   "data": "DataCwdChanged",
+   "severity": "debug"
+  },
+  "git.changed": {
+   "data": "DataGitChanged",
+   "severity": "info"
+  },
+  "check.started": {
+   "data": "DataCheck",
+   "severity": "info"
+  },
+  "check.finished": {
+   "data": "DataCheck",
+   "severity": "info"
+  },
+  "check.observed": {
+   "data": "DataCheck",
+   "severity": "info"
+  },
+  "daemon.started": {
+   "data": "DataDaemon",
+   "severity": "info"
+  },
+  "daemon.stopping": {
+   "data": "DataDaemon",
+   "severity": "info"
+  },
+  "daemon.crash_recovered": {
+   "data": "DataDaemon",
+   "severity": "warning"
+  },
+  "daemon.wake_detected": {
+   "data": "DataDaemon",
+   "severity": "info"
+  },
+  "hook.parse_error": {
+   "data": "DataHookParseError",
+   "severity": "warning"
+  },
+  "claude.unknown_event": {
+   "data": "DataClaudeUnknownEvent",
+   "severity": "warning"
+  },
+  "device.paired": {
+   "data": "DataDevice",
+   "severity": "notice"
+  },
+  "device.revoked": {
+   "data": "DataDevice",
+   "severity": "notice"
+  },
+  "device.approval_rekeyed": {
+   "data": "DataDevice",
+   "severity": "notice"
+  },
+  "device.signature_rejected": {
+   "data": "DataSignatureRejected",
+   "severity": "warning"
+  },
+  "push.registration_invalidated": {
+   "data": "DataPushInvalidated",
+   "severity": "warning"
+  },
+  "liveactivity.started": {
+   "data": "DataLiveActivity",
+   "severity": "info"
+  },
+  "liveactivity.ended": {
+   "data": "DataLiveActivity",
+   "severity": "info"
+  }
+ },
+ "$defs": {
+  "Severity": {
+   "type": "string",
+   "enum": [
+    "debug",
+    "info",
+    "notice",
+    "warning",
+    "critical"
+   ],
+   "description": ""
+  },
+  "SourceKind": {
+   "type": "string",
+   "enum": [
+    "claude_hook",
+    "collector",
+    "daemon",
+    "user"
+   ],
+   "description": ""
+  },
+  "SessionStatus": {
+   "type": "string",
+   "enum": [
+    "idle",
+    "working",
+    "awaiting_permission",
+    "needs_input",
+    "errored",
+    "ended",
+    "lost",
+    "stale"
+   ],
+   "description": ""
+  },
+  "PermissionMode": {
+   "type": "string",
+   "enum": [
+    "default",
+    "acceptEdits",
+    "plan",
+    "auto",
+    "dontAsk",
+    "bypassPermissions"
+   ],
+   "description": ""
+  },
+  "PermissionState": {
+   "type": "string",
+   "enum": [
+    "pending",
+    "delivered",
+    "released",
+    "abandoned"
+   ],
+   "description": ""
+  },
+  "ReleaseReason": {
+   "type": "string",
+   "enum": [
+    "presence",
+    "policy",
+    "no_device",
+    "timeout",
+    "native_answered",
+    "native_deny",
+    "daemon_restart",
+    "never_remote",
+    "shim_disconnected",
+    "session_gone",
+    "degraded"
+   ],
+   "description": ""
+  },
+  "PermissionOutcome": {
+   "type": "string",
+   "enum": [
+    "succeeded",
+    "failed",
+    "unknown"
+   ],
+   "description": ""
+  },
+  "DecisionKind": {
+   "type": "string",
+   "enum": [
+    "deny",
+    "deny_interrupt",
+    "allow_once",
+    "allow_session_rule",
+    "allow_accept_edits"
+   ],
+   "description": ""
+  },
+  "KeyPurpose": {
+   "type": "string",
+   "enum": [
+    "device",
+    "approval"
+   ],
+   "description": ""
+  },
+  "KeyStatus": {
+   "type": "string",
+   "enum": [
+    "active",
+    "revoked",
+    "unusable"
+   ],
+   "description": ""
+  },
+  "Scope": {
+   "type": "string",
+   "enum": [
+    "observe",
+    "approve",
+    "checks",
+    "admin"
+   ],
+   "description": ""
+  },
+  "AlertRoute": {
+   "type": "string",
+   "enum": [
+    "apns",
+    "foreground",
+    "none"
+   ],
+   "description": ""
+  },
+  "CheckKind": {
+   "type": "string",
+   "enum": [
+    "test",
+    "build",
+    "lint",
+    "typecheck",
+    "other"
+   ],
+   "description": ""
+  },
+  "CheckState": {
+   "type": "string",
+   "enum": [
+    "queued",
+    "running",
+    "passed",
+    "failed",
+    "timed_out",
+    "cancelled",
+    "observed"
+   ],
+   "description": ""
+  },
+  "CheckTrigger": {
+   "type": "string",
+   "enum": [
+    "phone",
+    "cli",
+    "schedule",
+    "observed_claude"
+   ],
+   "description": ""
+  },
+  "ApprovalPolicy": {
+   "type": "string",
+   "enum": [
+    "remote_allowed",
+    "native_only"
+   ],
+   "description": ""
+  },
+  "SubagentStatus": {
+   "type": "string",
+   "enum": [
+    "running",
+    "completed",
+    "partial"
+   ],
+   "description": ""
+  },
+  "AuditActor": {
+   "type": "string",
+   "enum": [
+    "device",
+    "cli",
+    "daemon"
+   ],
+   "description": ""
+  },
+  "SignatureStatus": {
+   "type": "string",
+   "enum": [
+    "verified",
+    "rejected",
+    "not_applicable"
+   ],
+   "description": ""
+  },
+  "LiveRowStatus": {
+   "type": "string",
+   "enum": [
+    "working",
+    "awaiting",
+    "needs_input",
+    "failed",
+    "idle"
+   ],
+   "description": ""
+  },
+  "LabelMode": {
+   "type": "string",
+   "enum": [
+    "name",
+    "alias",
+    "none"
+   ],
+   "description": ""
+  },
+  "PushKind": {
+   "type": "string",
+   "enum": [
+    "alert",
+    "la_push_to_start"
+   ],
+   "description": ""
+  },
+  "PushEnvironment": {
+   "type": "string",
+   "enum": [
+    "sandbox",
+    "production"
+   ],
+   "description": ""
+  },
+  "ProjectHealth": {
+   "type": "string",
+   "enum": [
+    "ok",
+    "attention",
+    "failing"
+   ],
+   "description": ""
+  },
+  "IPCFrameType": {
+   "type": "string",
+   "enum": [
+    "hook",
+    "permission_request",
+    "ping"
+   ],
+   "description": ""
+  },
+  "IPCReplyType": {
+   "type": "string",
+   "enum": [
+    "permission_ack",
+    "permission_response",
+    "pong"
+   ],
+   "description": ""
+  },
+  "ChallengePurpose": {
+   "type": "string",
+   "enum": [
+    "session",
+    "decision",
+    "admin",
+    "pair",
+    "rekey"
+   ],
+   "description": ""
+  },
+  "PresenceState": {
+   "type": "string",
+   "enum": [
+    "active",
+    "away"
+   ],
+   "description": ""
+  },
+  "DaemonDB": {
+   "type": "string",
+   "enum": [
+    "ok",
+    "degraded",
+    "error"
+   ],
+   "description": ""
+  },
+  "ServeState": {
+   "type": "string",
+   "enum": [
+    "ok",
+    "not_configured",
+    "error"
+   ],
+   "description": ""
+  },
+  "APNsState": {
+   "type": "string",
+   "enum": [
+    "ok",
+    "not_configured",
+    "key_rejected",
+    "error"
+   ],
+   "description": ""
+  },
+  "LiveActivityState": {
+   "type": "string",
+   "enum": [
+    "none",
+    "local_active",
+    "active",
+    "ending",
+    "ended"
+   ],
+   "description": ""
+  },
+  "StartedVia": {
+   "type": "string",
+   "enum": [
+    "push_to_start",
+    "app"
+   ],
+   "description": ""
+  },
+  "ErrorCode": {
+   "type": "string",
+   "enum": [
+    "unauthorized",
+    "forbidden",
+    "not_found",
+    "conflict",
+    "gone",
+    "invalid",
+    "rate_limited",
+    "unavailable",
+    "internal",
+    "wrong_key",
+    "bad_signature",
+    "challenge_expired",
+    "clock",
+    "input_changed",
+    "bad_request"
+   ],
+   "description": ""
+  },
+  "EventSource": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "kind": {
+     "$ref": "#/$defs/SourceKind"
+    },
+    "name": {
+     "type": "string"
+    },
+    "adapter": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "claude_session_id": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "agent_id": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "tool_use_id": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "kind",
+    "name"
+   ]
+  },
+  "EventEnvelope": {
+   "type": "object",
+   "description": "vector.event/1 (\u00a79.1)",
+   "properties": {
+    "schema": {
+     "type": "string",
+     "const": "vector.event/1"
+    },
+    "seq": {
+     "type": "integer",
+     "format": "int64"
+    },
+    "id": {
+     "type": "string"
+    },
+    "type": {
+     "type": "string"
+    },
+    "severity": {
+     "$ref": "#/$defs/Severity"
+    },
+    "occurred_at": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "received_at": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "source": {
+     "$ref": "#/$defs/EventSource"
+    },
+    "data": {
+     "x-raw": true
+    },
+    "unknown_fields": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "session_id": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "project_id": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "schema",
+    "seq",
+    "id",
+    "type",
+    "severity",
+    "occurred_at",
+    "received_at",
+    "source",
+    "data",
+    "unknown_fields"
+   ]
+  },
+  "DataSessionStarted": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "source": {
+     "type": "string"
+    },
+    "model": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "title": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "cwd": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "source"
+   ]
+  },
+  "DataSessionEnded": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "reason": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "reason"
+   ]
+  },
+  "DataSessionProcessLost": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "last_status": {
+     "$ref": "#/$defs/SessionStatus"
+    }
+   },
+   "required": [
+    "last_status"
+   ]
+  },
+  "DataSessionProcessChanged": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "old_pid": {
+     "type": "integer"
+    },
+    "new_pid": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "old_pid",
+    "new_pid"
+   ]
+  },
+  "DataSessionDiscovered": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "path_mtime": {
+     "type": "string",
+     "format": "date-time"
+    }
+   },
+   "required": [
+    "path_mtime"
+   ]
+  },
+  "DataPromptSubmitted": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "length": {
+     "type": "integer"
+    },
+    "preview": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "length"
+   ]
+  },
+  "DataToolStarted": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "tool": {
+     "type": "string"
+    },
+    "summary": {
+     "type": "string"
+    },
+    "detail": {
+     "x-raw": true
+    }
+   },
+   "required": [
+    "tool",
+    "summary"
+   ]
+  },
+  "DataToolSucceeded": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "tool": {
+     "type": "string"
+    },
+    "duration_ms": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "tool"
+   ]
+  },
+  "DataToolFailed": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "tool": {
+     "type": "string"
+    },
+    "error_preview": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "tool",
+    "error_preview"
+   ]
+  },
+  "DataPermissionRequested": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "request_id": {
+     "type": "string"
+    },
+    "tool": {
+     "type": "string"
+    },
+    "summary": {
+     "type": "string"
+    },
+    "hold_seconds": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "request_id",
+    "tool",
+    "summary",
+    "hold_seconds"
+   ]
+  },
+  "DataPermissionDelivered": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "request_id": {
+     "type": "string"
+    },
+    "kind": {
+     "$ref": "#/$defs/DecisionKind"
+    },
+    "device": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "request_id",
+    "kind",
+    "device"
+   ]
+  },
+  "DataPermissionOutcome": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "request_id": {
+     "type": "string"
+    },
+    "outcome": {
+     "$ref": "#/$defs/PermissionOutcome"
+    }
+   },
+   "required": [
+    "request_id",
+    "outcome"
+   ]
+  },
+  "DataPermissionReleased": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "request_id": {
+     "type": "string"
+    },
+    "reason": {
+     "$ref": "#/$defs/ReleaseReason"
+    }
+   },
+   "required": [
+    "request_id",
+    "reason"
+   ]
+  },
+  "DataPermissionAbandoned": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "request_id": {
+     "type": "string"
+    },
+    "reason": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "request_id",
+    "reason"
+   ]
+  },
+  "DataPermissionAutoDenied": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "tool": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "tool"
+   ]
+  },
+  "DataModeChanged": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "from": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "to": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "from",
+    "to"
+   ]
+  },
+  "DataAttentionNeeded": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "kind": {
+     "type": "string"
+    },
+    "message_preview": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "kind"
+   ]
+  },
+  "DataTurnCompleted": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "message_preview": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "duration_ms": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    }
+   },
+   "required": []
+  },
+  "DataTurnFailed": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "error_type": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "error_type"
+   ]
+  },
+  "DataSubagent": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "agent_id": {
+     "type": "string"
+    },
+    "agent_type": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "agent_id"
+   ]
+  },
+  "DataContextCompacting": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "trigger": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "trigger"
+   ]
+  },
+  "DataContextCompacted": {
+   "type": "object",
+   "description": "",
+   "properties": {},
+   "required": []
+  },
+  "DataCwdChanged": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "cwd": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "cwd"
+   ]
+  },
+  "DataGitChanged": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "staged": {
+     "type": "integer"
+    },
+    "unstaged": {
+     "type": "integer"
+    },
+    "untracked": {
+     "type": "integer"
+    },
+    "conflicted": {
+     "type": "integer"
+    },
+    "branch": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "ahead": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "behind": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "operation": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "staged",
+    "unstaged",
+    "untracked",
+    "conflicted"
+   ]
+  },
+  "DataCheck": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "state": {
+     "$ref": "#/$defs/CheckState"
+    },
+    "check_id": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "exit_code": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "state"
+   ]
+  },
+  "DataDaemon": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "version": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "slept_seconds": {
+     "type": [
+      "number",
+      "null"
+     ]
+    }
+   },
+   "required": []
+  },
+  "DataHookParseError": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "hook": {
+     "type": "string"
+    },
+    "missing_fields": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    }
+   },
+   "required": [
+    "hook",
+    "missing_fields"
+   ]
+  },
+  "DataClaudeUnknownEvent": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "name": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "name"
+   ]
+  },
+  "DataDevice": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "device_name": {
+     "type": "string"
+    },
+    "key_purpose": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "device_name"
+   ]
+  },
+  "DataSignatureRejected": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "device": {
+     "type": "string"
+    },
+    "reason": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "device",
+    "reason"
+   ]
+  },
+  "DataPushInvalidated": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "kind": {
+     "type": "string"
+    },
+    "reason": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "kind",
+    "reason"
+   ]
+  },
+  "DataLiveActivity": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "started_via": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "end_reason": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "required": []
+  },
+  "IPCFrame": {
+   "type": "object",
+   "description": "hook -> daemon frame (\u00a75.3, \u00a710.5)",
+   "properties": {
+    "v": {
+     "type": "integer"
+    },
+    "type": {
+     "$ref": "#/$defs/IPCFrameType"
+    },
+    "event": {
+     "type": "string"
+    },
+    "shim_ts": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "shim_mono": {
+     "type": "integer",
+     "format": "int64"
+    },
+    "ppid": {
+     "type": "integer"
+    },
+    "ppid_start": {
+     "type": "integer",
+     "format": "int64"
+    },
+    "bridge_session_id": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "claude_code_remote": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "truncated": {
+     "type": "boolean"
+    },
+    "raw": {
+     "x-raw": true
+    }
+   },
+   "required": [
+    "v",
+    "type"
+   ]
+  },
+  "IPCReply": {
+   "type": "object",
+   "description": "daemon -> shim reply: permission_ack (hold), permission_response (output), pong",
+   "properties": {
+    "v": {
+     "type": "integer"
+    },
+    "type": {
+     "$ref": "#/$defs/IPCReplyType"
+    },
+    "hold_seconds": {
+     "type": "integer"
+    },
+    "output": {
+     "x-raw": true
+    },
+    "daemon_version": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "v",
+    "type"
+   ]
+  },
+  "DecisionStatement": {
+   "type": "object",
+   "description": "vector.decision, the exact bytes signed by the phone",
+   "properties": {
+    "v": {
+     "type": "integer"
+    },
+    "typ": {
+     "type": "string",
+     "const": "vector.decision"
+    },
+    "device_id": {
+     "type": "string"
+    },
+    "key": {
+     "$ref": "#/$defs/KeyPurpose"
+    },
+    "request_id": {
+     "type": "string"
+    },
+    "kind": {
+     "$ref": "#/$defs/DecisionKind"
+    },
+    "input_hash": {
+     "type": "string"
+    },
+    "note_sha256": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "challenge": {
+     "type": "string"
+    },
+    "issued_at": {
+     "type": "integer",
+     "format": "int64"
+    }
+   },
+   "required": [
+    "v",
+    "typ",
+    "device_id",
+    "key",
+    "request_id",
+    "kind",
+    "input_hash",
+    "note_sha256",
+    "challenge",
+    "issued_at"
+   ]
+  },
+  "AdminStatement": {
+   "type": "object",
+   "description": "vector.admin",
+   "properties": {
+    "v": {
+     "type": "integer"
+    },
+    "typ": {
+     "type": "string",
+     "const": "vector.admin"
+    },
+    "device_id": {
+     "type": "string"
+    },
+    "key": {
+     "$ref": "#/$defs/KeyPurpose"
+    },
+    "action": {
+     "type": "string"
+    },
+    "target": {
+     "type": "string"
+    },
+    "params_sha256": {
+     "type": "string"
+    },
+    "challenge": {
+     "type": "string"
+    },
+    "issued_at": {
+     "type": "integer",
+     "format": "int64"
+    }
+   },
+   "required": [
+    "v",
+    "typ",
+    "device_id",
+    "key",
+    "action",
+    "target",
+    "params_sha256",
+    "challenge",
+    "issued_at"
+   ]
+  },
+  "ErrorBody": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "code": {
+     "$ref": "#/$defs/ErrorCode"
+    },
+    "message": {
+     "type": "string"
+    },
+    "current": {
+     "x-raw": true
+    }
+   },
+   "required": [
+    "code",
+    "message"
+   ]
+  },
+  "ErrorResponse": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "error": {
+     "$ref": "#/$defs/ErrorBody"
+    }
+   },
+   "required": [
+    "error"
+   ]
+  },
+  "Ack": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "ok": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "ok"
+   ]
+  },
+  "Challenge": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "challenge": {
+     "type": "string"
+    },
+    "expires_at": {
+     "type": "string",
+     "format": "date-time"
+    }
+   },
+   "required": [
+    "challenge",
+    "expires_at"
+   ]
+  },
+  "KeyRegistration": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "public_key": {
+     "type": "string",
+     "description": "base64 X9.63 uncompressed P-256 point"
+    },
+    "access_control": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "public_key",
+    "access_control"
+   ]
+  },
+  "PairProofs": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "device_sig": {
+     "type": "string"
+    },
+    "approval_sig": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "device_sig",
+    "approval_sig"
+   ]
+  },
+  "PairRequest": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "code": {
+     "type": "string"
+    },
+    "device_name": {
+     "type": "string"
+    },
+    "model": {
+     "type": "string"
+    },
+    "os_version": {
+     "type": "string"
+    },
+    "app_version": {
+     "type": "string"
+    },
+    "device_key": {
+     "$ref": "#/$defs/KeyRegistration"
+    },
+    "approval_key": {
+     "$ref": "#/$defs/KeyRegistration"
+    },
+    "proofs": {
+     "$ref": "#/$defs/PairProofs"
+    }
+   },
+   "required": [
+    "code",
+    "device_name",
+    "model",
+    "os_version",
+    "app_version",
+    "device_key",
+    "approval_key",
+    "proofs"
+   ]
+  },
+  "PairResponse": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "device_id": {
+     "type": "string"
+    },
+    "scopes": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/Scope"
+     }
+    },
+    "push_key": {
+     "type": "string",
+     "description": "base64 32-byte AES-GCM key"
+    }
+   },
+   "required": [
+    "device_id",
+    "scopes",
+    "push_key"
+   ]
+  },
+  "ChallengeRequest": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "device_id": {
+     "type": "string"
+    },
+    "purpose": {
+     "$ref": "#/$defs/ChallengePurpose"
+    }
+   },
+   "required": [
+    "device_id",
+    "purpose"
+   ]
+  },
+  "SessionRequest": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "device_id": {
+     "type": "string"
+    },
+    "challenge": {
+     "type": "string"
+    },
+    "issued_at": {
+     "type": "integer",
+     "format": "int64"
+    },
+    "signature": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "device_id",
+    "challenge",
+    "issued_at",
+    "signature"
+   ]
+  },
+  "SessionResponse": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "access_token": {
+     "type": "string"
+    },
+    "expires_at": {
+     "type": "string",
+     "format": "date-time"
+    }
+   },
+   "required": [
+    "access_token",
+    "expires_at"
+   ]
+  },
+  "RekeyRequest": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "code": {
+     "type": "string"
+    },
+    "approval_key": {
+     "$ref": "#/$defs/KeyRegistration"
+    },
+    "proof": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "code",
+    "approval_key",
+    "proof"
+   ]
+  },
+  "DeviceKeyInfo": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "purpose": {
+     "$ref": "#/$defs/KeyPurpose"
+    },
+    "access_control": {
+     "type": "string"
+    },
+    "created_at": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "last_used_at": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "date-time"
+    },
+    "revoked_at": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "date-time"
+    },
+    "revoked_reason": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "id",
+    "purpose",
+    "access_control",
+    "created_at"
+   ]
+  },
+  "Device": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "name": {
+     "type": "string"
+    },
+    "platform": {
+     "type": "string"
+    },
+    "scopes": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/Scope"
+     }
+    },
+    "paired_at": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "keys": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/DeviceKeyInfo"
+     }
+    },
+    "alert_route": {
+     "$ref": "#/$defs/AlertRoute"
+    },
+    "app_version": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "os_version": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "model": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "last_seen_at": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "date-time"
+    },
+    "revoked_at": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "date-time"
+    },
+    "revoked_reason": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "id",
+    "name",
+    "platform",
+    "scopes",
+    "paired_at",
+    "keys",
+    "alert_route"
+   ]
+  },
+  "DeviceList": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "devices": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/Device"
+     }
+    }
+   },
+   "required": [
+    "devices"
+   ]
+  },
+  "Me": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "device": {
+     "$ref": "#/$defs/Device"
+    },
+    "scopes": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/Scope"
+     }
+    },
+    "approval_key": {
+     "$ref": "#/$defs/KeyStatus"
+    },
+    "device_key": {
+     "$ref": "#/$defs/KeyStatus"
+    },
+    "token_expires_at": {
+     "type": "string",
+     "format": "date-time"
+    }
+   },
+   "required": [
+    "device",
+    "scopes",
+    "approval_key",
+    "device_key",
+    "token_expires_at"
+   ]
+  },
+  "ChangedFile": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "path": {
+     "type": "string"
+    },
+    "xy": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "path",
+    "xy"
+   ]
+  },
+  "Commit": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "oid": {
+     "type": "string"
+    },
+    "subject": {
+     "type": "string"
+    },
+    "at": {
+     "type": "string",
+     "format": "date-time"
+    }
+   },
+   "required": [
+    "oid",
+    "subject",
+    "at"
+   ]
+  },
+  "PullRequest": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "number": {
+     "type": "integer"
+    },
+    "state": {
+     "type": "string"
+    },
+    "review": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "checks": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "number",
+    "state"
+   ]
+  },
+  "GitState": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "repository_id": {
+     "type": "string"
+    },
+    "staged": {
+     "type": "integer"
+    },
+    "unstaged": {
+     "type": "integer"
+    },
+    "untracked": {
+     "type": "integer"
+    },
+    "conflicted": {
+     "type": "integer"
+    },
+    "changed_files": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/ChangedFile"
+     }
+    },
+    "recent_commits": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/Commit"
+     }
+    },
+    "collected_at": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "branch": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "head_oid": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "upstream": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "ahead": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "behind": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "operation": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "pr": {
+     "oneOf": [
+      {
+       "$ref": "#/$defs/PullRequest"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "error": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "repository_id",
+    "staged",
+    "unstaged",
+    "untracked",
+    "conflicted",
+    "changed_files",
+    "recent_commits",
+    "collected_at"
+   ]
+  },
+  "CheckDefinition": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "project_id": {
+     "type": "string"
+    },
+    "name": {
+     "type": "string"
+    },
+    "kind": {
+     "$ref": "#/$defs/CheckKind"
+    },
+    "timeout_s": {
+     "type": "integer"
+    },
+    "remote_trigger": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "id",
+    "project_id",
+    "name",
+    "kind",
+    "timeout_s",
+    "remote_trigger"
+   ]
+  },
+  "CheckRun": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "project_id": {
+     "type": "string"
+    },
+    "trigger": {
+     "$ref": "#/$defs/CheckTrigger"
+    },
+    "state": {
+     "$ref": "#/$defs/CheckState"
+    },
+    "check_id": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "session_id": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "exit_code": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "started_at": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "date-time"
+    },
+    "finished_at": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "date-time"
+    },
+    "output_tail": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "head_oid": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "dirty": {
+     "type": [
+      "boolean",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "id",
+    "project_id",
+    "trigger",
+    "state"
+   ]
+  },
+  "CheckRunList": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "runs": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/CheckRun"
+     }
+    }
+   },
+   "required": [
+    "runs"
+   ]
+  },
+  "RunCheckResponse": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "run": {
+     "$ref": "#/$defs/CheckRun"
+    }
+   },
+   "required": [
+    "run"
+   ]
+  },
+  "Project": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "name": {
+     "type": "string"
+    },
+    "path": {
+     "type": "string"
+    },
+    "pinned": {
+     "type": "boolean"
+    },
+    "pr_tracking": {
+     "type": "boolean"
+    },
+    "approval_policy": {
+     "$ref": "#/$defs/ApprovalPolicy"
+    },
+    "health": {
+     "$ref": "#/$defs/ProjectHealth"
+    },
+    "live_sessions": {
+     "type": "integer"
+    },
+    "last_checks": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/CheckRun"
+     }
+    },
+    "alias": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "repository_id": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "git": {
+     "oneOf": [
+      {
+       "$ref": "#/$defs/GitState"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "id",
+    "name",
+    "path",
+    "pinned",
+    "pr_tracking",
+    "approval_policy",
+    "health",
+    "live_sessions",
+    "last_checks"
+   ]
+  },
+  "ProjectDetail": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "project": {
+     "$ref": "#/$defs/Project"
+    },
+    "recent_sessions": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/SessionSummary"
+     }
+    },
+    "checks": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/CheckDefinition"
+     }
+    }
+   },
+   "required": [
+    "project",
+    "recent_sessions",
+    "checks"
+   ]
+  },
+  "ProjectList": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "projects": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/Project"
+     }
+    }
+   },
+   "required": [
+    "projects"
+   ]
+  },
+  "ProjectSettings": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "pinned": {
+     "type": "boolean"
+    },
+    "pr_tracking": {
+     "type": "boolean"
+    },
+    "approval_policy": {
+     "$ref": "#/$defs/ApprovalPolicy"
+    }
+   },
+   "required": []
+  },
+  "ProjectSettingsRequest": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "settings": {
+     "$ref": "#/$defs/ProjectSettings"
+    },
+    "statement": {
+     "type": "string"
+    },
+    "signature": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "settings",
+    "statement",
+    "signature"
+   ]
+  },
+  "PermissionDecisionView": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "kind": {
+     "$ref": "#/$defs/DecisionKind"
+    },
+    "device_id": {
+     "type": "string"
+    },
+    "decided_at": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "device_name": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "note": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "kind",
+    "device_id",
+    "decided_at"
+   ]
+  },
+  "Permission": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "session_id": {
+     "type": "string"
+    },
+    "tool_name": {
+     "type": "string"
+    },
+    "input_summary": {
+     "x-raw": true
+    },
+    "input_hash": {
+     "type": "string"
+    },
+    "offered": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/DecisionKind"
+     }
+    },
+    "risk_flags": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "state": {
+     "$ref": "#/$defs/PermissionState"
+    },
+    "hold_seconds": {
+     "type": "integer"
+    },
+    "requested_at": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "expires_at": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "project_name": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "branch": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "session_title": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "mode_at_request": {
+     "oneOf": [
+      {
+       "$ref": "#/$defs/PermissionMode"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "mode_observed_at": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "date-time"
+    },
+    "suggestions": {
+     "x-raw": true
+    },
+    "release_reason": {
+     "oneOf": [
+      {
+       "$ref": "#/$defs/ReleaseReason"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "resolved_at": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "date-time"
+    },
+    "outcome": {
+     "oneOf": [
+      {
+       "$ref": "#/$defs/PermissionOutcome"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "decision": {
+     "oneOf": [
+      {
+       "$ref": "#/$defs/PermissionDecisionView"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "agent_id": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "id",
+    "session_id",
+    "tool_name",
+    "input_summary",
+    "input_hash",
+    "offered",
+    "risk_flags",
+    "state",
+    "hold_seconds",
+    "requested_at",
+    "expires_at"
+   ]
+  },
+  "PermissionList": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "permissions": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/Permission"
+     }
+    }
+   },
+   "required": [
+    "permissions"
+   ]
+  },
+  "PermissionDetail": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "permission": {
+     "$ref": "#/$defs/Permission"
+    },
+    "challenge": {
+     "oneOf": [
+      {
+       "$ref": "#/$defs/Challenge"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "permission"
+   ]
+  },
+  "DecisionRequest": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "statement": {
+     "type": "string",
+     "description": "base64url of the signed statement bytes"
+    },
+    "signature": {
+     "type": "string",
+     "description": "base64 DER ECDSA"
+    },
+    "note": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "statement",
+    "signature"
+   ]
+  },
+  "DecisionResult": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "permission": {
+     "$ref": "#/$defs/Permission"
+    }
+   },
+   "required": [
+    "permission"
+   ]
+  },
+  "SessionSummary": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "claude_session_id": {
+     "type": "string"
+    },
+    "status": {
+     "$ref": "#/$defs/SessionStatus"
+    },
+    "started_at": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "last_event_at": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "contended": {
+     "type": "boolean"
+    },
+    "pending_permissions": {
+     "type": "integer"
+    },
+    "project_id": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "project_name": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "cwd": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "title": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "model": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "status_reason": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "permission_mode": {
+     "oneOf": [
+      {
+       "$ref": "#/$defs/PermissionMode"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "permission_mode_observed_at": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "date-time"
+    },
+    "bridge_session_id": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "remote_control_url": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "start_source": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "end_reason": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "current_activity": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "ended_at": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "date-time"
+    },
+    "branch": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "ahead": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "behind": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "changed_files": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "id",
+    "claude_session_id",
+    "status",
+    "started_at",
+    "last_event_at",
+    "contended",
+    "pending_permissions"
+   ]
+  },
+  "Subagent": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "agent_id": {
+     "type": "string"
+    },
+    "started_at": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "status": {
+     "$ref": "#/$defs/SubagentStatus"
+    },
+    "agent_type": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "ended_at": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "date-time"
+    }
+   },
+   "required": [
+    "agent_id",
+    "started_at",
+    "status"
+   ]
+  },
+  "ModeObservation": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "mode": {
+     "type": "string"
+    },
+    "observed_at": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "via_event": {
+     "type": "string"
+    },
+    "changed": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "mode",
+    "observed_at",
+    "via_event",
+    "changed"
+   ]
+  },
+  "SessionDetail": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "session": {
+     "$ref": "#/$defs/SessionSummary"
+    },
+    "subagents": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/Subagent"
+     }
+    },
+    "mode_observations": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/ModeObservation"
+     }
+    },
+    "pending_permissions": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/Permission"
+     }
+    },
+    "latest_checks": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/CheckRun"
+     }
+    },
+    "git": {
+     "oneOf": [
+      {
+       "$ref": "#/$defs/GitState"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "session",
+    "subagents",
+    "mode_observations",
+    "pending_permissions",
+    "latest_checks"
+   ]
+  },
+  "SessionList": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "sessions": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/SessionSummary"
+     }
+    },
+    "next_cursor": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "sessions"
+   ]
+  },
+  "EventList": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "events": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/EventEnvelope"
+     }
+    },
+    "next_before_seq": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "events"
+   ]
+  },
+  "HealthDaemon": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "version": {
+     "type": "string"
+    },
+    "started_at": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "uptime_s": {
+     "type": "integer"
+    },
+    "db": {
+     "$ref": "#/$defs/DaemonDB"
+    },
+    "spool_pending": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "version",
+    "started_at",
+    "uptime_s",
+    "db",
+    "spool_pending"
+   ]
+  },
+  "HealthMac": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "presence": {
+     "$ref": "#/$defs/PresenceState"
+    },
+    "hid_idle_s": {
+     "type": "integer"
+    },
+    "on_ac": {
+     "type": "boolean"
+    },
+    "last_wake_at": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "date-time"
+    }
+   },
+   "required": [
+    "presence",
+    "hid_idle_s",
+    "on_ac"
+   ]
+  },
+  "HealthTailscale": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "serve": {
+     "$ref": "#/$defs/ServeState"
+    },
+    "funnel": {
+     "type": "boolean"
+    },
+    "magicdns": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "serve",
+    "funnel"
+   ]
+  },
+  "HealthClaude": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "hooks_installed": {
+     "type": "boolean"
+    },
+    "hooks_missing": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "parse_errors_24h": {
+     "type": "integer"
+    },
+    "unknown_events_24h": {
+     "type": "integer"
+    },
+    "version": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "hooks_installed",
+    "hooks_missing",
+    "parse_errors_24h",
+    "unknown_events_24h"
+   ]
+  },
+  "HealthSessions": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "live": {
+     "type": "integer"
+    },
+    "working": {
+     "type": "integer"
+    },
+    "awaiting_permission": {
+     "type": "integer"
+    },
+    "lost": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "live",
+    "working",
+    "awaiting_permission",
+    "lost"
+   ]
+  },
+  "HealthAPNs": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "production": {
+     "$ref": "#/$defs/APNsState"
+    },
+    "sandbox": {
+     "$ref": "#/$defs/APNsState"
+    },
+    "jwt_age_s": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "production",
+    "sandbox"
+   ]
+  },
+  "HealthRoutes": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "apns": {
+     "type": "integer"
+    },
+    "foreground": {
+     "type": "integer"
+    },
+    "none": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "apns",
+    "foreground",
+    "none"
+   ]
+  },
+  "HealthLiveActivity": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "state": {
+     "$ref": "#/$defs/LiveActivityState"
+    },
+    "started_via": {
+     "oneOf": [
+      {
+       "$ref": "#/$defs/StartedVia"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "last_update_at": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "date-time"
+    },
+    "rotate_at": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "date-time"
+    }
+   },
+   "required": [
+    "state"
+   ]
+  },
+  "HealthPush": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "routes": {
+     "$ref": "#/$defs/HealthRoutes"
+    },
+    "apns": {
+     "$ref": "#/$defs/HealthAPNs"
+    },
+    "alert_registrations": {
+     "type": "integer"
+    },
+    "failures_24h": {
+     "type": "integer"
+    },
+    "live_activity": {
+     "$ref": "#/$defs/HealthLiveActivity"
+    },
+    "last_success_at": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "date-time"
+    }
+   },
+   "required": [
+    "routes",
+    "apns",
+    "alert_registrations",
+    "failures_24h",
+    "live_activity"
+   ]
+  },
+  "Health": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "daemon": {
+     "$ref": "#/$defs/HealthDaemon"
+    },
+    "mac": {
+     "$ref": "#/$defs/HealthMac"
+    },
+    "tailscale": {
+     "$ref": "#/$defs/HealthTailscale"
+    },
+    "claude": {
+     "$ref": "#/$defs/HealthClaude"
+    },
+    "sessions": {
+     "$ref": "#/$defs/HealthSessions"
+    },
+    "push": {
+     "$ref": "#/$defs/HealthPush"
+    },
+    "degraded": {
+     "type": "boolean"
+    },
+    "profile_expires_at": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "date-time"
+    }
+   },
+   "required": [
+    "daemon",
+    "mac",
+    "tailscale",
+    "claude",
+    "sessions",
+    "push"
+   ]
+  },
+  "Snapshot": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "generated_at": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "last_seq": {
+     "type": "integer",
+     "format": "int64"
+    },
+    "sessions": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/SessionSummary"
+     }
+    },
+    "pending_permissions": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/Permission"
+     }
+    },
+    "health": {
+     "$ref": "#/$defs/Health"
+    }
+   },
+   "required": [
+    "generated_at",
+    "last_seq",
+    "sessions",
+    "pending_permissions",
+    "health"
+   ]
+  },
+  "StreamHeartbeat": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "t": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "last_seq": {
+     "type": "integer",
+     "format": "int64"
+    }
+   },
+   "required": [
+    "t",
+    "last_seq"
+   ]
+  },
+  "StreamReset": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "reason": {
+     "type": "string"
+    },
+    "last_seq": {
+     "type": "integer",
+     "format": "int64"
+    }
+   },
+   "required": [
+    "reason",
+    "last_seq"
+   ]
+  },
+  "AuditRecord": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "at": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "actor_kind": {
+     "$ref": "#/$defs/AuditActor"
+    },
+    "action": {
+     "type": "string"
+    },
+    "result": {
+     "type": "string"
+    },
+    "detail": {
+     "x-raw": true
+    },
+    "signature_status": {
+     "$ref": "#/$defs/SignatureStatus"
+    },
+    "device_id": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "target": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "remote_addr": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "ts_user_login": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "signing_key_purpose": {
+     "oneOf": [
+      {
+       "$ref": "#/$defs/KeyPurpose"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "statement": {
+     "x-raw": true
+    }
+   },
+   "required": [
+    "id",
+    "at",
+    "actor_kind",
+    "action",
+    "result",
+    "detail",
+    "signature_status"
+   ]
+  },
+  "AuditList": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "records": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/AuditRecord"
+     }
+    },
+    "next_before": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "date-time"
+    }
+   },
+   "required": [
+    "records"
+   ]
+  },
+  "NotificationSettings": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "turn_completed_min_seconds": {
+     "type": "integer"
+    },
+    "quiet_hours_allow_permissions": {
+     "type": "boolean"
+    },
+    "lock_screen_redact": {
+     "type": "boolean"
+    },
+    "live_activity_enabled": {
+     "type": "boolean"
+    },
+    "kinds": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "boolean"
+     }
+    },
+    "quiet_hours": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "turn_completed_min_seconds",
+    "quiet_hours_allow_permissions",
+    "lock_screen_redact",
+    "live_activity_enabled",
+    "kinds"
+   ]
+  },
+  "PrivacySettings": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "prompt_preview_chars": {
+     "type": "integer"
+    },
+    "turn_preview_chars": {
+     "type": "integer"
+    },
+    "live_activity_labels": {
+     "$ref": "#/$defs/LabelMode"
+    },
+    "retention_events_days": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "prompt_preview_chars",
+    "turn_preview_chars",
+    "live_activity_labels",
+    "retention_events_days"
+   ]
+  },
+  "PrivacySettingsRequest": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "settings": {
+     "$ref": "#/$defs/PrivacySettings"
+    },
+    "statement": {
+     "type": "string"
+    },
+    "signature": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "settings",
+    "statement",
+    "signature"
+   ]
+  },
+  "AdminChallengeRequest": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "action": {
+     "type": "string"
+    },
+    "target": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "action",
+    "target"
+   ]
+  },
+  "PushAPNsRequest": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "kind": {
+     "$ref": "#/$defs/PushKind"
+    },
+    "token": {
+     "type": "string"
+    },
+    "environment": {
+     "$ref": "#/$defs/PushEnvironment"
+    },
+    "topic": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "kind",
+    "token",
+    "environment",
+    "topic"
+   ]
+  },
+  "PushLiveActivityRequest": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "live_activity_id": {
+     "type": "string"
+    },
+    "activity_id": {
+     "type": "string"
+    },
+    "update_token": {
+     "type": "string"
+    },
+    "environment": {
+     "$ref": "#/$defs/PushEnvironment"
+    }
+   },
+   "required": [
+    "live_activity_id",
+    "activity_id",
+    "update_token",
+    "environment"
+   ]
+  },
+  "Capabilities": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "notifications_authorized": {
+     "type": "boolean"
+    },
+    "time_sensitive_allowed": {
+     "type": "boolean"
+    },
+    "activities_enabled": {
+     "type": "boolean"
+    },
+    "frequent_pushes_enabled": {
+     "type": "boolean"
+    },
+    "apns_registered": {
+     "type": "boolean"
+    },
+    "remote_activity_available": {
+     "type": "boolean"
+    },
+    "foreground_stream": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "notifications_authorized",
+    "time_sensitive_allowed",
+    "activities_enabled",
+    "frequent_pushes_enabled",
+    "apns_registered",
+    "remote_activity_available",
+    "foreground_stream"
+   ]
+  },
+  "ApprovalPolicyView": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "hold_seconds": {
+     "type": "integer"
+    },
+    "hold_seconds_max": {
+     "type": "integer"
+    },
+    "presence_idle_seconds": {
+     "type": "integer"
+    },
+    "never_remote": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    }
+   },
+   "required": [
+    "hold_seconds",
+    "hold_seconds_max",
+    "presence_idle_seconds",
+    "never_remote"
+   ]
+  },
+  "SettingsView": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "notifications": {
+     "$ref": "#/$defs/NotificationSettings"
+    },
+    "privacy": {
+     "$ref": "#/$defs/PrivacySettings"
+    },
+    "approval": {
+     "$ref": "#/$defs/ApprovalPolicyView"
+    }
+   },
+   "required": [
+    "notifications",
+    "privacy",
+    "approval"
+   ]
+  },
+  "LiveActivityRow": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "label": {
+     "type": "string"
+    },
+    "status": {
+     "$ref": "#/$defs/LiveRowStatus"
+    },
+    "since": {
+     "type": "string",
+     "format": "date-time"
+    }
+   },
+   "required": [
+    "label",
+    "status",
+    "since"
+   ]
+  },
+  "LiveActivityContentState": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "v": {
+     "type": "integer"
+    },
+    "working": {
+     "type": "integer"
+    },
+    "awaiting": {
+     "type": "integer"
+    },
+    "needs_input": {
+     "type": "integer"
+    },
+    "failed": {
+     "type": "integer"
+    },
+    "rows": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/LiveActivityRow"
+     }
+    },
+    "updated_at": {
+     "type": "string",
+     "format": "date-time"
+    }
+   },
+   "required": [
+    "v",
+    "working",
+    "awaiting",
+    "needs_input",
+    "failed",
+    "rows",
+    "updated_at"
+   ]
+  },
+  "LiveActivityAttributes": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "vector_activity_id": {
+     "type": "string"
+    },
+    "mac_name": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "vector_activity_id",
+    "mac_name"
+   ]
+  },
+  "WidgetSnapshot": {
+   "type": "object",
+   "description": "App Group snapshot.json (\u00a713.4)",
+   "properties": {
+    "v": {
+     "type": "integer"
+    },
+    "generated_at": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "working": {
+     "type": "integer"
+    },
+    "awaiting": {
+     "type": "integer"
+    },
+    "needs_input": {
+     "type": "integer"
+    },
+    "failed": {
+     "type": "integer"
+    },
+    "top_label": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "connection": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "v",
+    "generated_at",
+    "working",
+    "awaiting",
+    "needs_input",
+    "failed"
+   ]
+  },
+  "PushCounts": {
+   "type": "object",
+   "description": "",
+   "properties": {
+    "working": {
+     "type": "integer"
+    },
+    "awaiting": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "working",
+    "awaiting"
+   ]
+  },
+  "PushPlaintext": {
+   "type": "object",
+   "description": "decrypted alert body (\u00a713.2)",
+   "properties": {
+    "k": {
+     "type": "string"
+    },
+    "t": {
+     "type": "string"
+    },
+    "b": {
+     "type": "string"
+    },
+    "counts": {
+     "$ref": "#/$defs/PushCounts"
+    },
+    "u": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "rid": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "k",
+    "t",
+    "b",
+    "counts"
+   ]
+  },
+  "PushEnvelope": {
+   "type": "object",
+   "description": "the 'vector' member of the wire payload",
+   "properties": {
+    "v": {
+     "type": "integer"
+    },
+    "n": {
+     "type": "string"
+    },
+    "c": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "v",
+    "n",
+    "c"
+   ]
+  }
+ }
+}

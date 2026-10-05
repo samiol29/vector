@@ -1,0 +1,10 @@
+{
+  "agent_id": "a0000000000000001",
+  "agent_type": "general-purpose",
+  "cwd": "/tmp/vector-spike/proj",
+  "hook_event_name": "SubagentStart",
+  "prompt_id": "00000000-0000-4000-8000-000000000012",
+  "scratchpad_dir": "/tmp/claude-redacted/scratchpad",
+  "session_id": "00000000-0000-4000-8000-000000000003",
+  "transcript_path": "/Users/USER/.claude/projects/-redacted-project/REDACTED_SESSION.jsonl"
+}

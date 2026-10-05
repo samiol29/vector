@@ -1,0 +1,21 @@
+{
+  "cwd": "/tmp/vector-spike/proj",
+  "duration_ms": 33,
+  "effort": {
+    "level": "medium"
+  },
+  "error": "Exit code 3",
+  "hook_event_name": "PostToolUseFailure",
+  "is_interrupt": false,
+  "permission_mode": "default",
+  "prompt_id": "00000000-0000-4000-8000-000000000008",
+  "scratchpad_dir": "/tmp/claude-redacted/scratchpad",
+  "session_id": "00000000-0000-4000-8000-000000000009",
+  "tool_input": {
+    "command": "python3 -c \"import sys; sys.exit(3)\"",
+    "description": "Exit with code 3"
+  },
+  "tool_name": "Bash",
+  "tool_use_id": "toolu_REDACTED02",
+  "transcript_path": "/Users/USER/.claude/projects/-redacted-project/REDACTED_SESSION.jsonl"
+}

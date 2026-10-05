@@ -1,0 +1,9 @@
+{
+  "activities_enabled": true,
+  "apns_registered": true,
+  "foreground_stream": true,
+  "frequent_pushes_enabled": true,
+  "notifications_authorized": true,
+  "remote_activity_available": true,
+  "time_sensitive_allowed": true
+}

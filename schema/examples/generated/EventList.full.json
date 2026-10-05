@@ -1,0 +1,30 @@
+{
+  "events": [
+    {
+      "data": {
+        "k": "v"
+      },
+      "id": "x",
+      "occurred_at": "2026-10-05T08:41:02.113Z",
+      "project_id": "x",
+      "received_at": "2026-10-05T08:41:02.113Z",
+      "schema": "vector.event/1",
+      "seq": 1,
+      "session_id": "x",
+      "severity": "debug",
+      "source": {
+        "adapter": "x",
+        "agent_id": "x",
+        "claude_session_id": "x",
+        "kind": "claude_hook",
+        "name": "x",
+        "tool_use_id": "x"
+      },
+      "type": "x",
+      "unknown_fields": [
+        "x"
+      ]
+    }
+  ],
+  "next_before_seq": 1
+}

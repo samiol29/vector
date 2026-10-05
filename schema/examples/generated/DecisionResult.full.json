@@ -1,0 +1,40 @@
+{
+  "permission": {
+    "agent_id": "x",
+    "branch": "x",
+    "decision": {
+      "decided_at": "2026-10-05T08:41:02.113Z",
+      "device_id": "x",
+      "device_name": "x",
+      "kind": "deny",
+      "note": "x"
+    },
+    "expires_at": "2026-10-05T08:41:02.113Z",
+    "hold_seconds": 1,
+    "id": "x",
+    "input_hash": "x",
+    "input_summary": {
+      "k": "v"
+    },
+    "mode_at_request": "default",
+    "mode_observed_at": "2026-10-05T08:41:02.113Z",
+    "offered": [
+      "deny"
+    ],
+    "outcome": "succeeded",
+    "project_name": "x",
+    "release_reason": "presence",
+    "requested_at": "2026-10-05T08:41:02.113Z",
+    "resolved_at": "2026-10-05T08:41:02.113Z",
+    "risk_flags": [
+      "x"
+    ],
+    "session_id": "x",
+    "session_title": "x",
+    "state": "pending",
+    "suggestions": {
+      "k": "v"
+    },
+    "tool_name": "x"
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "devices": [
+    {
+      "alert_route": "apns",
+      "app_version": "x",
+      "id": "x",
+      "keys": [
+        {
+          "access_control": "x",
+          "created_at": "2026-10-05T08:41:02.113Z",
+          "id": "x",
+          "last_used_at": "2026-10-05T08:41:02.113Z",
+          "purpose": "device",
+          "revoked_at": "2026-10-05T08:41:02.113Z",
+          "revoked_reason": "x"
+        }
+      ],
+      "last_seen_at": "2026-10-05T08:41:02.113Z",
+      "model": "x",
+      "name": "x",
+      "os_version": "x",
+      "paired_at": "2026-10-05T08:41:02.113Z",
+      "platform": "x",
+      "revoked_at": "2026-10-05T08:41:02.113Z",
+      "revoked_reason": "x",
+      "scopes": [
+        "observe"
+      ]
+    }
+  ]
+}

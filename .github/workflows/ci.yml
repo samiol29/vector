@@ -1,0 +1,25 @@
+name: ci
+on:
+  push: { branches: [main] }
+  pull_request:
+jobs:
+  go:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - run: go install github.com/google/go-licenses@latest golang.org/x/vuln/cmd/govulncheck@latest
+      - run: brew install golangci-lint
+      - run: make contracts-check
+      - run: make lint-go
+      - run: make test-go
+      - run: make licenses
+      - run: make vuln
+  swift:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install swiftlint swiftformat
+      - run: make lint-swift
+      - run: make test-swift
