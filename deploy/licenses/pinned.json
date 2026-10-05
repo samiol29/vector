@@ -1,0 +1,10 @@
+[
+  {
+    "module": "modernc.org/mathutil",
+    "version": "v1.7.1",
+    "spdx": "BSD-3-Clause",
+    "license_file": "LICENSE",
+    "sha256": "bfa9bf72a72ca009fd62a8f84fca3dca67e51d93af96352723646599898b6cf5",
+    "note": "Standard BSD-3-Clause text with 'names of the authors' wording; go-licenses' classifier does not recognise it. Reviewed by hand; pinned so any change to the text or version fails the build."
+  }
+]

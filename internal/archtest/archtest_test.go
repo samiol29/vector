@@ -114,10 +114,10 @@ func TestModuleBoundaries(t *testing.T) {
 	}
 }
 
-// §17: "Only store/writer opens a write connection."
-func TestOnlyStoreOpensDatabases(t *testing.T) {
+// §17: "Only store/writer opens a write connection." A package may call sql.Open only if it is
+// internal/store/writer, or the file demonstrably opens read-only connections (mode=ro).
+func TestOnlyStoreWriterOpensWriteConnections(t *testing.T) {
 	root := repoRoot(t)
-	allowed := []string{"internal/store/", "tools/"}
 	err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -130,13 +130,12 @@ func TestOnlyStoreOpensDatabases(t *testing.T) {
 			return nil
 		}
 		b, _ := os.ReadFile(p)
-		if strings.Contains(string(b), "sql.Open(") {
-			for _, a := range allowed {
-				if strings.HasPrefix(rel, a) {
-					return nil
-				}
-			}
-			t.Errorf("%s opens a database outside internal/store", rel)
+		s := string(b)
+		if !strings.Contains(s, "sql.Open(") || strings.HasPrefix(rel, "internal/store/writer/") {
+			return nil
+		}
+		if !strings.Contains(s, "mode=ro") {
+			t.Errorf("%s opens a database outside internal/store/writer without mode=ro", rel)
 		}
 		return nil
 	})

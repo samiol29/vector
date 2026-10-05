@@ -52,8 +52,9 @@ fmt:
 	gofmt -w $$(git ls-files '*.go' | grep -v '_gen.go')
 	cd ios && swiftformat .
 
-licenses: ## fail on any dependency whose licence is not on the allowlist
-	$(GOBIN)/go-licenses check ./... --allowed_licenses=$(ALLOWED_LICENSES)
+licenses: ## fail on any dependency whose licence is not on the allowlist (hand-reviewed pins: deploy/licenses/pinned.json)
+	@ignore=$$($(GO) run ./tools/licensepin) || exit 1; \
+	$(GOBIN)/go-licenses check ./... --allowed_licenses=$(ALLOWED_LICENSES) $${ignore:+--ignore $$ignore}
 
 vuln:
 	$(GOBIN)/govulncheck ./...

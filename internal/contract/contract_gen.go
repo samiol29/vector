@@ -348,13 +348,13 @@ type CheckTrigger string
 
 const (
 	CheckTriggerPhone          CheckTrigger = "phone"
-	CheckTriggerCli            CheckTrigger = "cli"
+	CheckTriggerCLI            CheckTrigger = "cli"
 	CheckTriggerSchedule       CheckTrigger = "schedule"
 	CheckTriggerObservedClaude CheckTrigger = "observed_claude"
 )
 
 // CheckTriggerValues lists every known value.
-var CheckTriggerValues = []CheckTrigger{CheckTriggerPhone, CheckTriggerCli, CheckTriggerSchedule, CheckTriggerObservedClaude}
+var CheckTriggerValues = []CheckTrigger{CheckTriggerPhone, CheckTriggerCLI, CheckTriggerSchedule, CheckTriggerObservedClaude}
 
 // Valid reports whether e is a known value.
 func (e CheckTrigger) Valid() bool {
@@ -414,12 +414,12 @@ type AuditActor string
 
 const (
 	AuditActorDevice AuditActor = "device"
-	AuditActorCli    AuditActor = "cli"
+	AuditActorCLI    AuditActor = "cli"
 	AuditActorDaemon AuditActor = "daemon"
 )
 
 // AuditActorValues lists every known value.
-var AuditActorValues = []AuditActor{AuditActorDevice, AuditActorCli, AuditActorDaemon}
+var AuditActorValues = []AuditActor{AuditActorDevice, AuditActorCLI, AuditActorDaemon}
 
 // Valid reports whether e is a known value.
 func (e AuditActor) Valid() bool {

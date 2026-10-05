@@ -195,7 +195,7 @@ func loadSchema() (*schema, error) {
 // ---------------------------------------------------------------- naming
 
 var goInitialisms = map[string]string{"id": "ID", "url": "URL", "pid": "PID", "ppid": "PPID", "sha256": "SHA256", "db": "DB", "jwt": "JWT",
-	"hid": "HID", "apns": "APNS", "api": "API", "ip": "IP", "ts": "TS", "uid": "UID", "mac": "Mac", "ac": "AC", "dns": "DNS", "la": "LA", "v": "V"}
+	"hid": "HID", "apns": "APNS", "api": "API", "ip": "IP", "ts": "TS", "uid": "UID", "mac": "Mac", "ac": "AC", "dns": "DNS", "la": "LA", "v": "V", "cli": "CLI"}
 
 func pascal(s string) string {
 	var b strings.Builder
