@@ -8,6 +8,7 @@ GOBIN := $(shell $(GO) env GOPATH)/bin
 ALLOWED_LICENSES := MIT,BSD-2-Clause,BSD-3-Clause,Apache-2.0,ISC
 VECTORKIT := ios/Packages/VectorKit
 IOS_DEVICE ?=
+FUZZTIME ?= 60s
 
 .PHONY: help build dev test test-go test-swift test-ios e2e fuzz lint lint-go lint-swift fmt licenses vuln contracts contracts-check release ios-dev ios-testflight clean
 
@@ -36,9 +37,12 @@ e2e: ## daemon + fakeclaude + fakeapns + iOS Simulator UI tests (phase 16)
 	@test -d test/e2e || { echo "test/e2e does not exist yet (phase 16)"; exit 1; }
 	$(GO) test -tags e2e -count=1 ./test/e2e/...
 
-fuzz: ## shim, adapter and statement-parser fuzzers, 60 s each
-	@for spec in $$($(GO) list ./... | while read p; do d=$${p#$(MODULE)/}; grep -l '^func Fuzz' $$d/*_test.go 2>/dev/null | while read f; do grep -ho '^func Fuzz[A-Za-z0-9_]*' $$f | sed "s|func ||; s|^|$$p |"; done; done); do :; done; \
-	$(GO) list ./... | while read p; do d=$${p#$(MODULE)/}; for f in $$(grep -ho '^func Fuzz[A-Za-z0-9_]*' $$d/*_test.go 2>/dev/null | sed 's/func //'); do echo "== fuzz $$p $$f"; $(GO) test $$p -run '^$$' -fuzz "^$$f$$" -fuzztime 60s || exit 1; done; done
+fuzz: ## shim, adapter and statement-parser fuzzers, FUZZTIME (default 60s) each
+	@for pkg in $$($(GO) list ./...); do dir=$${pkg#$(MODULE)/}; \
+	  for fn in $$(grep -hs '^func Fuzz' $$dir/*_test.go | sed 's/func \(Fuzz[A-Za-z0-9_]*\).*/\1/'); do \
+	    echo "== fuzz $$pkg $$fn"; $(GO) test $$pkg -run '^$$' -fuzz "^$$fn$$" -fuzztime $(FUZZTIME) || exit 1; \
+	  done; \
+	done
 
 lint: lint-go lint-swift
 

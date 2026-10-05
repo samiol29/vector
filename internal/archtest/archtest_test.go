@@ -55,15 +55,16 @@ type rule struct {
 	pkg          string   // directory relative to internal/
 	allowOnly    []string // if non-nil: imports must be stdlib or in this list (relative to internal/)
 	forbid       []string // imports (relative to internal/ or full path) that must not appear
-	noThirdParty bool     // stdlib (plus allowOnly) only
+	noThirdParty bool     // stdlib (plus allowOnly and thirdPartyOK) only
+	thirdPartyOK []string
 	why          string
 }
 
 var rules = []rule{
 	{pkg: "contract", noThirdParty: true, allowOnly: []string{}, why: "generated wire types depend on nothing internal"},
 	{pkg: "events", allowOnly: []string{"contract"}, why: "events know only the wire types"},
-	{pkg: "ipc", noThirdParty: true, allowOnly: []string{"contract"}, why: "frame codec is shared by the shim and the daemon"},
-	{pkg: "hookshim", noThirdParty: true, allowOnly: []string{"ipc"}, why: "§17: hookshim imports only ipc frame types + stdlib (it runs on every hook event and must start fast)"},
+	{pkg: "ipc", noThirdParty: true, thirdPartyOK: []string{"golang.org/x/sys/unix"}, allowOnly: []string{"contract"}, why: "frame codec is shared by the shim and the daemon; x/sys is already a dependency of the SQLite driver and supplies flock, kinfo_proc and LOCAL_PEERCRED"},
+	{pkg: "hookshim", noThirdParty: true, thirdPartyOK: []string{}, allowOnly: []string{"ipc"}, why: "§17: hookshim imports only ipc frame types + stdlib (it runs on every hook event and must start fast)"},
 	{pkg: "apns", forbid: []string{"events", "sessions", "store", "notify", "liveactivity", "arbiter", "api"}, why: "§17: apns knows nothing about events; notify and liveactivity hand it fully formed requests"},
 	{pkg: "api", forbid: []string{"store/writer"}, why: "§17: api never imports store write methods; it calls arbiter, checks, auth and notify services"},
 	{pkg: "auth/devicekey", forbid: []string{"store", "api", "arbiter"}, why: "signature verification is pure and testable without storage"},
@@ -85,7 +86,13 @@ func TestModuleBoundaries(t *testing.T) {
 			}
 			if !strings.HasPrefix(imp, modulePath) {
 				if r.noThirdParty {
-					bad = append(bad, imp)
+					ok := false
+					for _, a := range r.thirdPartyOK {
+						ok = ok || imp == a
+					}
+					if !ok {
+						bad = append(bad, imp)
+					}
 				}
 				continue
 			}

@@ -142,6 +142,14 @@ NDJSON over a Unix socket (mode 0600, directory 0700, same-UID peers only), one 
 
 An unknown `v`, a malformed or oversize frame, or a non-same-UID peer: the daemon logs and closes; the shim treats any close as "no decision" and exits 0. Frames are never redacted by the shim; redaction happens in the daemon before anything is stored.
 
+### 6.1 Spool (daemon down)
+
+When the socket cannot be reached within 50 ms the shim appends the frame (one line, one `write`) to `<home>/spool/<yyyymmdd>.jsonl` (dir 0700, file 0600) and exits 0. Appends take `flock(LOCK_SH)` (non-blocking, 20 ms budget) and re-check that the open file is still the file at the path; replay takes `LOCK_EX`, delivers every frame in file order, and **deletes the file while still holding the lock**, so a frame can never be appended to an already-deleted file. A shim that cannot get the shared lock in time writes to a private `<yyyymmdd>.<pid>.jsonl` instead, which the next replay picks up. A failed replay rewrites the file with only the undelivered frames (no loss, no repeats); torn, malformed or oversize lines are skipped and counted. `PermissionRequest` frames are never spooled: a decision replayed later is meaningless, so a daemon-down permission request simply yields no decision.
+
+### 6.2 What the shim may print
+
+Only one thing ever reaches stdout: a `permission_response.output` that passes `ipc.ValidateHookOutput`, compacted and written with a single `write`. The validator (run by the daemon before sending and again by the shim before printing) accepts exactly the five decisions of spec §7.3: `hookSpecificOutput.hookEventName = "PermissionRequest"` with `decision.behavior` `allow` or `deny`; `interrupt` only on deny; `updatedPermissions` only on allow, every entry with `destination: "session"`, `setMode` only to `acceptEdits`, `addRules` only allow rules; no `updatedInput`, no other keys. Anything else prints nothing, which means the native prompt. The shim never writes to stderr (diagnostics go to `$VECTOR_HOME/logs/shim.log` when `VECTOR_DEBUG=1`) and never exits non-zero.
+
 ## 7. Versioning
 
 - Event envelope: `schema: "vector.event/1"`; `data` shapes are versioned by type name (`tool.started.v2`).
