@@ -68,6 +68,8 @@ var rules = []rule{
 	{pkg: "apns", forbid: []string{"events", "sessions", "store", "notify", "liveactivity", "arbiter", "api"}, why: "§17: apns knows nothing about events; notify and liveactivity hand it fully formed requests"},
 	{pkg: "api", forbid: []string{"store/writer"}, why: "§17: api never imports store write methods; it calls arbiter, checks, auth and notify services"},
 	{pkg: "auth/devicekey", forbid: []string{"store", "api", "arbiter"}, why: "signature verification is pure and testable without storage"},
+	{pkg: "sessions", noThirdParty: true, thirdPartyOK: []string{"golang.org/x/sys/unix"}, forbid: []string{"api", "arbiter", "notify", "apns", "liveactivity", "ingest"}, why: "sessions derive state from events; they know nothing about delivery, the API or the arbiter"},
+	{pkg: "ingest", noThirdParty: true, forbid: []string{"api", "arbiter", "notify", "apns", "liveactivity"}, why: "ingest turns frames into stored events; alerts and the API react to its output through interfaces"},
 	{pkg: "redact", noThirdParty: true, allowOnly: []string{}, why: "redaction is a leaf package applied everywhere"},
 	{pkg: "canonjson", noThirdParty: true, allowOnly: []string{}, why: "canonical JSON is shared with the Swift client and must stay dependency-free"},
 	{pkg: "claude/minimize", noThirdParty: true, allowOnly: []string{"canonjson", "redact"}, why: "minimisation is a pure function of the tool input"},

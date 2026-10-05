@@ -436,6 +436,20 @@ func otherStrings(v any, skipKey string, out *[]string) {
 	}
 }
 
+func TestOnlyTheMainTurnPreviewIsEverStoredInRawFrames(t *testing.T) {
+	a := newAdapter() // default config: TurnPreviewChars = 200
+	stop := string(a.StorableRaw("Stop", payload("Stop", map[string]any{"last_assistant_message": "main turn reply"})))
+	if !strings.Contains(stop, "main turn reply") {
+		t.Fatalf("Stop preview should be kept per config: %s", stop)
+	}
+	for _, hook := range []string{"SubagentStop", "StopFailure"} {
+		out := string(a.StorableRaw(hook, payload(hook, map[string]any{"agent_id": "a", "last_assistant_message": "SECRETSUBAGENTOUTPUT"})))
+		if strings.Contains(out, "SECRETSUBAGENTOUTPUT") || !strings.Contains(out, "«dropped:") {
+			t.Errorf("%s: subagent/other output stored: %s", hook, out)
+		}
+	}
+}
+
 func FuzzNormalize(f *testing.F) {
 	for _, h := range []string{"PreToolUse", "PermissionRequest", "Stop", "SubagentStop", "SessionStart", "Notification", "Nope"} {
 		f.Add(h, `{"session_id":"s","tool_name":"Bash","tool_input":{"command":"ls"},"agent_id":"a","reason":"x","notification_type":"n","trigger":"t","new_cwd":"/b"}`)

@@ -111,6 +111,23 @@ type ReplayStats struct {
 // file (already-delivered ones are removed) and the error is returned, so a retry neither loses nor repeats
 // anything.
 func ReplaySpool(ctx context.Context, dir string, fn func(Frame) error) (ReplayStats, error) {
+	return ReplaySpoolBatch(ctx, dir, 1, func(fs []Frame) error {
+		for _, f := range fs {
+			if err := fn(f); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// ReplaySpoolBatch is ReplaySpool delivering up to n frames per call. fn must treat a nil return as "the
+// whole batch is committed"; on error the entire failing batch stays in the file (so fn should be
+// all-or-nothing, or idempotent).
+func ReplaySpoolBatch(ctx context.Context, dir string, n int, fn func([]Frame) error) (ReplayStats, error) {
+	if n < 1 {
+		n = 1
+	}
 	var st ReplayStats
 	names, err := spoolFiles(dir)
 	if err != nil {
@@ -120,7 +137,7 @@ func ReplaySpool(ctx context.Context, dir string, fn func(Frame) error) (ReplayS
 		if err := ctx.Err(); err != nil {
 			return st, err
 		}
-		if err := replayOne(ctx, filepath.Join(dir, name), fn, &st); err != nil {
+		if err := replayOne(ctx, filepath.Join(dir, name), n, fn, &st); err != nil {
 			return st, err
 		}
 	}
@@ -145,7 +162,7 @@ func spoolFiles(dir string) ([]string, error) {
 	return names, nil
 }
 
-func replayOne(ctx context.Context, path string, fn func(Frame) error, st *ReplayStats) error {
+func replayOne(ctx context.Context, path string, n int, fn func([]Frame) error, st *ReplayStats) error {
 	f, err := os.OpenFile(path, os.O_RDWR, 0)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -177,19 +194,37 @@ func replayOne(ctx context.Context, path string, fn func(Frame) error, st *Repla
 
 	br := bufio.NewReaderSize(f, 64<<10)
 	var rest [][]byte // lines not yet committed (only populated after a failure)
+	var batchFrames []Frame
+	var batchLines [][]byte
 	var failure error
+	flush := func() {
+		if len(batchFrames) == 0 || failure != nil {
+			return
+		}
+		if ferr := fn(batchFrames); ferr != nil {
+			failure = ferr
+			rest = append(rest, batchLines...)
+		} else {
+			st.Frames += len(batchFrames)
+		}
+		batchFrames, batchLines = nil, nil
+	}
 	for {
 		line, rerr := readSpoolLine(br)
 		if len(line) > 0 {
-			if failure != nil {
+			switch {
+			case failure != nil:
 				rest = append(rest, line)
-			} else if fr, ok := decodeSpoolLine(line); !ok {
-				st.Skipped++
-			} else if ferr := fn(fr); ferr != nil {
-				failure = ferr
-				rest = append(rest, line)
-			} else {
-				st.Frames++
+			default:
+				if fr, ok := decodeSpoolLine(line); !ok {
+					st.Skipped++
+				} else {
+					batchFrames = append(batchFrames, fr)
+					batchLines = append(batchLines, line)
+					if len(batchFrames) >= n {
+						flush()
+					}
+				}
 			}
 		}
 		if rerr != nil {
@@ -202,9 +237,12 @@ func replayOne(ctx context.Context, path string, fn func(Frame) error, st *Repla
 		if failure == nil {
 			if err := ctx.Err(); err != nil {
 				failure = err
+				rest = append(rest, batchLines...)
+				batchFrames, batchLines = nil, nil
 			}
 		}
 	}
+	flush()
 	if failure != nil {
 		if err := rewrite(f, rest); err != nil {
 			return errors.Join(failure, err)

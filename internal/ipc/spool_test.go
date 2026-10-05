@@ -222,3 +222,37 @@ func TestSpoolRejectsUnterminatedLines(t *testing.T) {
 		t.Fatal("accepted a line without a newline")
 	}
 }
+
+func TestBatchedReplayDeliversBatchesAndKeepsAFailedBatchWhole(t *testing.T) {
+	dir := filepath.Join(shortDir(t), "spool")
+	now := time.Now()
+	for i := 0; i < 10; i++ {
+		_ = ipc.SpoolAppend(dir, line(t, "Stop", i), now)
+	}
+	var sizes []int
+	boom := errors.New("db down")
+	_, err := ipc.ReplaySpoolBatch(context.Background(), dir, 4, func(fs []ipc.Frame) error {
+		sizes = append(sizes, len(fs))
+		if len(sizes) == 2 {
+			return boom // the second batch (frames 4..7) fails as a unit
+		}
+		return nil
+	})
+	if !errors.Is(err, boom) || len(sizes) != 2 || sizes[0] != 4 || sizes[1] != 4 {
+		t.Fatalf("err=%v sizes=%v", err, sizes)
+	}
+	var got []string
+	stats, err := ipc.ReplaySpool(context.Background(), dir, collect(&got))
+	if err != nil || stats.Frames != 6 || got[0] != `{"i":4}` || got[5] != `{"i":9}` {
+		t.Fatalf("remaining after the failed batch: %+v %v %v", stats, err, got)
+	}
+	// a final partial batch is delivered too
+	for i := 0; i < 5; i++ {
+		_ = ipc.SpoolAppend(dir, line(t, "Stop", i), now)
+	}
+	sizes = nil
+	_, _ = ipc.ReplaySpoolBatch(context.Background(), dir, 4, func(fs []ipc.Frame) error { sizes = append(sizes, len(fs)); return nil })
+	if len(sizes) != 2 || sizes[0] != 4 || sizes[1] != 1 {
+		t.Fatalf("sizes %v", sizes)
+	}
+}

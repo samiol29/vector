@@ -392,6 +392,30 @@ func TestSubagentsModeObservationsRepositoriesAndDaemonRuns(t *testing.T) {
 	}
 }
 
+func TestRawHookFramesAreCappedByRowCountOnTopOfTheTimeWindow(t *testing.T) {
+	s := openTest(t)
+	now := time.UnixMilli(t0)
+	write(t, s, func(ctx context.Context, tx *sql.Tx) error {
+		for i := 0; i < 25; i++ {
+			if err := store.RawHookEvents.Insert(ctx, tx, store.RawHookEvent{ID: fmt.Sprintf("r%02d", i), ReceivedAt: t0 - int64(25-i)*1000, HookEvent: "Stop", Frame: "{}", ParseStatus: "ok"}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	stats, err := s.Prune(ctx, now, store.Retention{RawHookMaxRows: 10, Batch: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	_ = s.Read().QueryRowContext(ctx, `SELECT count(*) FROM raw_hook_events`).Scan(&n)
+	var oldest string
+	_ = s.Read().QueryRowContext(ctx, `SELECT id FROM raw_hook_events ORDER BY received_at LIMIT 1`).Scan(&oldest)
+	if n != 10 || oldest != "r15" || stats["raw_hook_events_cap"] != 15 {
+		t.Fatalf("rows=%d oldest=%s stats=%v (the newest 10 must survive)", n, oldest, stats)
+	}
+}
+
 func TestRetentionPrunesExpiredDataAndNeverTouchesProtectedTables(t *testing.T) {
 	s := openTest(t)
 	now := time.UnixMilli(t0 + 400*24*3600_000) // "now" is >1 year after the seeded data

@@ -249,3 +249,30 @@ func (decisions) All(ctx context.Context, q Querier, fn func(PermissionDecision)
 	}
 	return rows.Err()
 }
+
+// CountPendingBySession is the number of pending requests of a session (state machine input).
+func (permissions) CountPendingBySession(ctx context.Context, q Querier, sessionID string) (int, error) {
+	var n int
+	err := q.QueryRowContext(ctx, `SELECT count(*) FROM permission_requests WHERE state='pending' AND session_id=?`, sessionID).Scan(&n)
+	return n, err
+}
+
+// AbandonPendingBySession abandons every pending request of a session (process lost, session ended, §7.2 f)
+// and returns their ids.
+func (permissions) AbandonPendingBySession(ctx context.Context, q Querier, sessionID, reason string, at int64) ([]string, error) {
+	rows, err := q.QueryContext(ctx, `UPDATE permission_requests SET state='abandoned', release_reason=CASE WHEN ? IN ('session_gone','shim_disconnected','native_deny') THEN ? ELSE 'session_gone' END,
+		resolved_at=? WHERE state='pending' AND session_id=? RETURNING id`, reason, reason, at, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}

@@ -13,6 +13,7 @@ import (
 type Retention struct {
 	EventsDays          int           // 30
 	RawHookHours        int           // 72
+	RawHookMaxRows      int           // 100 000: a safety cap on top of the 72 h window so heavy use cannot blow the DB size budget
 	CheckRunsDays       int           // 90 ...
 	CheckRunsKeep       int           // ... or the newest 200 per check, whichever keeps more
 	NotificationsDays   int           // 30
@@ -26,7 +27,7 @@ type Retention struct {
 
 // DefaultRetention returns the spec defaults.
 func DefaultRetention() Retention {
-	return Retention{EventsDays: 30, RawHookHours: 72, CheckRunsDays: 90, CheckRunsKeep: 200, NotificationsDays: 30,
+	return Retention{EventsDays: 30, RawHookHours: 72, RawHookMaxRows: 100_000, CheckRunsDays: 90, CheckRunsKeep: 200, NotificationsDays: 30,
 		ChallengeGrace: 24 * time.Hour, TokenGrace: 24 * time.Hour, APNsInvalidatedDays: 30, LiveActivitiesDays: 30, EndedSessionsDays: 180, Batch: 500}
 }
 
@@ -37,6 +38,9 @@ func (r *Retention) normalize() {
 	}
 	if r.RawHookHours <= 0 {
 		r.RawHookHours = d.RawHookHours
+	}
+	if r.RawHookMaxRows <= 0 {
+		r.RawHookMaxRows = d.RawHookMaxRows
 	}
 	if r.CheckRunsDays <= 0 {
 		r.CheckRunsDays = d.CheckRunsDays
@@ -98,6 +102,9 @@ func (s *Store) Prune(ctx context.Context, now time.Time, r Retention) (PruneSta
 		}},
 		{name: "raw_hook_events", run: func(ctx context.Context, tx *sql.Tx) (int64, error) {
 			return RawHookEvents.DeleteBefore(ctx, tx, ms(time.Duration(r.RawHookHours)*time.Hour), r.Batch)
+		}},
+		{name: "raw_hook_events_cap", run: func(ctx context.Context, tx *sql.Tx) (int64, error) {
+			return RawHookEvents.DeleteBeyond(ctx, tx, r.RawHookMaxRows, r.Batch)
 		}},
 		{name: "check_runs", run: func(ctx context.Context, tx *sql.Tx) (int64, error) {
 			return CheckRuns.Prune(ctx, tx, ms(time.Duration(r.CheckRunsDays)*day), r.CheckRunsKeep, r.Batch)

@@ -291,8 +291,10 @@ func (a *Adapter) StorableRaw(hook string, raw json.RawMessage) json.RawMessage 
 		switch {
 		case k == "prompt":
 			out[k] = a.keepText(v, a.cfg.PromptPreviewChars)
+		case k == "last_assistant_message" && hook == "Stop":
+			out[k] = a.keepText(v, a.cfg.TurnPreviewChars) // only the main turn's preview is ever configurable
 		case k == "last_assistant_message":
-			out[k] = a.keepText(v, a.cfg.TurnPreviewChars)
+			out[k] = dropMarker(v) // SubagentStop and others: a subagent's output is never stored
 		case dropKeys[k]:
 			out[k] = dropMarker(v)
 		case k == "tool_input":

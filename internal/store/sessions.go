@@ -572,3 +572,59 @@ func (modeObs) Recent(ctx context.Context, q Querier, sessionID string, n int) (
 	}
 	return out, rows.Err()
 }
+
+// IsRunningByClaude is IsRunning keyed by the Claude session id (what the adapter knows).
+func (subagents) IsRunningByClaude(ctx context.Context, q Querier, claudeSessionID, agentID string) (bool, error) {
+	var n int
+	err := q.QueryRowContext(ctx, `SELECT count(*) FROM subagents a JOIN sessions s ON s.id=a.session_id
+		WHERE s.claude_session_id=? AND a.agent_id=? AND a.status='running'`, claudeSessionID, agentID).Scan(&n)
+	return n > 0, err
+}
+
+// SetBridgeForProcess writes the latched Remote Control id onto every non-ended session bound to the
+// process; a nil id clears it (process ended or changed, §6.1).
+func (sessions) SetBridgeForProcess(ctx context.Context, q Querier, pid, startUS int64, bridge *string) (int64, error) {
+	res, err := q.ExecContext(ctx, `UPDATE sessions SET bridge_session_id=? WHERE pid=? AND pid_start_us=? AND status<>'ended'`, nstr(bridge), pid, startUS)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+// BridgeForProcess returns the latched id of any session bound to the process (restoring the in-memory latch
+// after a daemon restart), or "".
+func (sessions) BridgeForProcess(ctx context.Context, q Querier, pid, startUS int64) (string, error) {
+	var b sql.NullString
+	err := q.QueryRowContext(ctx, `SELECT bridge_session_id FROM sessions WHERE pid=? AND pid_start_us=? AND bridge_session_id IS NOT NULL ORDER BY last_event_at DESC LIMIT 1`, pid, startUS).Scan(&b)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return b.String, err
+}
+
+// ExistsClaudeIDs returns which of the given Claude session ids already exist (transcript backfill).
+func (sessions) ExistsClaudeIDs(ctx context.Context, q Querier, ids []string) (map[string]bool, error) {
+	out := map[string]bool{}
+	for start := 0; start < len(ids); start += 500 {
+		end := min(start+500, len(ids))
+		chunk := ids[start:end]
+		args := make([]any, len(chunk))
+		for i, id := range chunk {
+			args[i] = id
+		}
+		rows, err := q.QueryContext(ctx, `SELECT claude_session_id FROM sessions WHERE claude_session_id IN (`+placeholders(len(chunk))+`)`, args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
+			out[id] = true
+		}
+		_ = rows.Close()
+	}
+	return out, nil
+}

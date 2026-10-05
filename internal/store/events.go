@@ -244,3 +244,13 @@ func (rawHook) DeleteBefore(ctx context.Context, q Querier, beforeMs int64, batc
 	}
 	return res.RowsAffected()
 }
+
+// DeleteBeyond keeps only the newest keep rows and deletes up to batch older ones (size cap, §8).
+func (rawHook) DeleteBeyond(ctx context.Context, q Querier, keep, batch int) (int64, error) {
+	res, err := q.ExecContext(ctx, `DELETE FROM raw_hook_events WHERE id IN (
+		SELECT id FROM raw_hook_events ORDER BY received_at DESC, id DESC LIMIT ? OFFSET ?)`, batch, keep)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
