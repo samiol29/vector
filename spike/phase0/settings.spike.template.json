@@ -1,0 +1,214 @@
+{
+ "hooks": {
+  "SessionStart": [
+   {
+    "hooks": [
+     {
+      "type": "command",
+      "command": "$S/hookdump",
+      "args": [
+       "SessionStart"
+      ],
+      "async": true
+     }
+    ]
+   }
+  ],
+  "SessionEnd": [
+   {
+    "hooks": [
+     {
+      "type": "command",
+      "command": "$S/hookdump",
+      "args": [
+       "SessionEnd"
+      ],
+      "timeout": 2
+     }
+    ]
+   }
+  ],
+  "UserPromptSubmit": [
+   {
+    "hooks": [
+     {
+      "type": "command",
+      "command": "$S/hookdump",
+      "args": [
+       "UserPromptSubmit"
+      ],
+      "async": true
+     }
+    ]
+   }
+  ],
+  "PreToolUse": [
+   {
+    "hooks": [
+     {
+      "type": "command",
+      "command": "$S/hookdump",
+      "args": [
+       "PreToolUse"
+      ],
+      "async": true
+     }
+    ]
+   }
+  ],
+  "PostToolUse": [
+   {
+    "hooks": [
+     {
+      "type": "command",
+      "command": "$S/hookdump",
+      "args": [
+       "PostToolUse"
+      ],
+      "async": true
+     }
+    ]
+   }
+  ],
+  "PostToolUseFailure": [
+   {
+    "hooks": [
+     {
+      "type": "command",
+      "command": "$S/hookdump",
+      "args": [
+       "PostToolUseFailure"
+      ],
+      "async": true
+     }
+    ]
+   }
+  ],
+  "PermissionRequest": [
+   {
+    "hooks": [
+     {
+      "type": "command",
+      "command": "$S/hookdump",
+      "args": [
+       "PermissionRequest"
+      ],
+      "timeout": 150
+     }
+    ]
+   }
+  ],
+  "PermissionDenied": [
+   {
+    "hooks": [
+     {
+      "type": "command",
+      "command": "$S/hookdump",
+      "args": [
+       "PermissionDenied"
+      ],
+      "async": true
+     }
+    ]
+   }
+  ],
+  "Notification": [
+   {
+    "hooks": [
+     {
+      "type": "command",
+      "command": "$S/hookdump",
+      "args": [
+       "Notification"
+      ],
+      "async": true
+     }
+    ]
+   }
+  ],
+  "Stop": [
+   {
+    "hooks": [
+     {
+      "type": "command",
+      "command": "$S/hookdump",
+      "args": [
+       "Stop"
+      ],
+      "async": true
+     }
+    ]
+   }
+  ],
+  "StopFailure": [
+   {
+    "hooks": [
+     {
+      "type": "command",
+      "command": "$S/hookdump",
+      "args": [
+       "StopFailure"
+      ],
+      "async": true
+     }
+    ]
+   }
+  ],
+  "SubagentStart": [
+   {
+    "hooks": [
+     {
+      "type": "command",
+      "command": "$S/hookdump",
+      "args": [
+       "SubagentStart"
+      ],
+      "async": true
+     }
+    ]
+   }
+  ],
+  "SubagentStop": [
+   {
+    "hooks": [
+     {
+      "type": "command",
+      "command": "$S/hookdump",
+      "args": [
+       "SubagentStop"
+      ],
+      "async": true
+     }
+    ]
+   }
+  ],
+  "CwdChanged": [
+   {
+    "hooks": [
+     {
+      "type": "command",
+      "command": "$S/hookdump",
+      "args": [
+       "CwdChanged"
+      ],
+      "async": true
+     }
+    ]
+   }
+  ],
+  "PreCompact": [
+   {
+    "hooks": [
+     {
+      "type": "command",
+      "command": "$S/hookdump",
+      "args": [
+       "PreCompact"
+      ],
+      "async": true
+     }
+    ]
+   }
+  ]
+ }
+}

@@ -1,6 +1,8 @@
-# Claude Mission Control — Locked Architecture & Implementation Specification
+# Vector — Locked Architecture & Implementation Specification
 
 Revision 2 (2026-10-05): primary mobile client changed from PWA to a native SwiftUI iOS app with APNs, ActivityKit Live Activities, WidgetKit and Secure Enclave device keys. Everything else is unchanged unless the native decision forced it. Every affected section is marked **· CHANGED (native iOS)** in its heading, and the full list is in §R.
+
+Revision 3 (2026-10-05): Phase 0 verification results applied (`docs/verification.md`). The owner stays on the **free Apple Personal Team**, so the iPhone client is built around a capability model (§0.1) in which APNs, Time Sensitive, remote Live Activity updates and the Notification Service Extension are *optional capabilities*, not dependencies. Permission flow corrected to match observed Claude Code behaviour (head start, not first refusal; native-answer release; "delivered" terminology). Networking uses the standard Tailscale control plane. Product renamed Vector (CLI `vector`). Revision-3 changes are marked **· CHANGED (rev 3)** and listed in §R.
 
 Status: LOCKED (architecture). Parameters marked `[E-n]` are tuned by the real-device experiments in §20; no experiment outcome changes the architecture, because every unknown has a pre-decided fallback written into this document.
 
@@ -40,6 +42,7 @@ Evidence tags used throughout:
 | §21 | Apple Developer Program agreement and Apple frameworks added; PWA/WebAuthn/Web Push libraries removed | — |
 | §22 | Final statement updated | — |
 | §23 | `docs/ios.md`, `docs/push.md` added | — |
+| rev 3: §0.1, §1 rows, §2.2, §2.4 (U1, U2, U8, U11, U12), §3, §5.3, §5.4, §6.1, §6.2, §7.2, §7.4, §8, §9.2, §13, §14, §15, §16, §18, §19, §20.2, §21, §22 | Capability model (free Personal Team baseline); head-start/native-answer/delivered permission semantics; bridge-id latch; compact lineage; internal SubagentStop filter; interrupt → idle; naming | Phase 0 results and owner decisions (free Personal Team, standard Tailscale control plane, Vector naming) |
 
 Sections not listed (§2.1–§2.3, §5, §6.1, §6.2, §6.5, §7.4, §9.1, §9.3, §10.5, §12) are unchanged from revision 1, with one unrelated consistency fix: the §2.2 row for `SessionEnd` now says "sync, 2 s" to match §5.2 (revision 1 said async in the table and sync in §5.2; §5.2 was correct).
 
@@ -49,20 +52,48 @@ Sections not listed (§2.1–§2.3, §5, §6.1, §6.2, §6.5, §7.4, §9.1, §9.
 
 Five findings shape the product relative to both the original vision and the Grok review:
 
-1. **Remote Control already does mobile permission approval and push.** Permission prompts from a Remote Control session appear in the Claude app for approval, and Claude Code has a "Push when actions required" setting that pushes permission prompts and questions to your phone (VERIFIED, Remote Control docs). Mission Control's permission feature therefore cannot be "the way to approve from the phone". Its justification is narrower: one inbox across every session (including sessions with Remote Control off), project/Git context next to the request, desk-presence routing, and an audit log you own.
+1. **Remote Control already does mobile permission approval and push.** Permission prompts from a Remote Control session appear in the Claude app for approval, and Claude Code has a "Push when actions required" setting that pushes permission prompts and questions to your phone (VERIFIED, Remote Control docs). Vector's permission feature therefore cannot be "the way to approve from the phone". Its justification is narrower: one inbox across every session (including sessions with Remote Control off), project/Git context next to the request, desk-presence routing, and an audit log you own.
 
-2. **There is no supported way for an external process to change a session's permission mode at will.** Modes change via Shift+Tab, the IDE/desktop selectors, the Remote Control app dropdown, or as a side effect of answering a `PermissionRequest` (`updatedPermissions: [{type:"setMode", ...}]`) (VERIFIED). The Remote Control app itself only offers Manual, Accept edits and Plan, and cannot select Auto or Bypass (VERIFIED). `bypassPermissions` cannot be entered from a session that was not launched with it enabled (VERIFIED), and a hook's `setMode: bypassPermissions` has been reported as silently dropped since 2.1.110 (issue #49525; the docs now say the update is a no-op in several cases and bypass is never persisted). **Decision: Mission Control displays the real mode, never claims to control it in general, and only offers the one supported transition: "Allow and switch this session to Accept Edits" inside a permission decision.** There is no mode picker, no bypass button, nothing to safeguard because nothing dangerous is exposed.
+2. **There is no supported way for an external process to change a session's permission mode at will.** Modes change via Shift+Tab, the IDE/desktop selectors, the Remote Control app dropdown, or as a side effect of answering a `PermissionRequest` (`updatedPermissions: [{type:"setMode", ...}]`) (VERIFIED). The Remote Control app itself only offers Manual, Accept edits and Plan, and cannot select Auto or Bypass (VERIFIED). `bypassPermissions` cannot be entered from a session that was not launched with it enabled (VERIFIED), and a hook's `setMode: bypassPermissions` has been reported as silently dropped since 2.1.110 (issue #49525; the docs now say the update is a no-op in several cases and bypass is never persisted). **Decision: Vector displays the real mode, never claims to control it in general, and only offers the one supported transition: "Allow and switch this session to Accept Edits" inside a permission decision.** There is no mode picker, no bypass button, nothing to safeguard because nothing dangerous is exposed.
 
 3. **`PermissionRequest` is a real, decision-capable hook with a known failure contract.** Allow/deny via `hookSpecificOutput.decision.behavior`; exit code 2 is not honoured for this event; a timed-out or connection-failed hook renders no decision and the normal permission flow continues; in sessions that cannot prompt (background subagents in non-interactive mode) no decision means **deny** (all VERIFIED). The input carries `tool_name`, `tool_input`, `permission_mode`, `permission_suggestions`, but **no `tool_use_id`** (VERIFIED via docs changelog mirror). This fixes the bridge design (§7).
 
 4. **Hooks carry enough identity for multi-session tracking without a registry API.** Every event carries `session_id`, `transcript_path`, `cwd`, usually `permission_mode`, and `agent_id`/`agent_type` inside subagents. `$CLAUDE_CODE_BRIDGE_SESSION_ID` holds the Remote Control session ID while RC is active (v2.1.199+). There is still no first-class session list API (VERIFIED by absence in docs; Grok was right).
 
 5. **The native iOS client brings three costs that the PWA did not have. All three are accepted here and designed around.**
-   - **A paid Apple Developer Program membership** (annual fee) is required for APNs, Time Sensitive notifications and TestFlight distribution (INFERRED from Apple's capability rules; free provisioning does not offer the Push Notifications capability). This conflicts with the "no recurring cost" preference; it is the price of APNs and Live Activities.
-   - **APNs payloads pass through Apple in plaintext unless we encrypt them ourselves.** Alert notifications are therefore sent with a placeholder alert plus an AES-GCM ciphertext that a Notification Service Extension decrypts on the phone (the documented use case for that extension, VERIFIED). If decryption fails, the phone shows the placeholder, never the content.
+   - **The free Apple Personal Team cannot provide APNs, Time Sensitive, ActivityKit remote push or the NSE (OBSERVED, Phase 0: Apple refuses the profile; the device reports no `aps-environment`).** The owner has chosen to stay on the free team. The design therefore treats those as optional capabilities (§0.1): with the free team there is no remote delivery at all, and Claude Code Remote Control's own push is the closed-app alert path. Enrolling in the paid program later turns the capabilities on with no architectural change. Free provisioning also expires after 7 days (OBSERVED), so the phone build is re-signed and reinstalled weekly.
+   - **(Route `apns` only.) APNs payloads pass through Apple in plaintext unless we encrypt them ourselves.** Alert notifications are therefore sent with a placeholder alert plus an AES-GCM ciphertext that a Notification Service Extension decrypts on the phone (the documented use case for that extension, VERIFIED). If decryption fails, the phone shows the placeholder, never the content.
    - **Live Activity content cannot be decrypted on device.** It is rendered by the widget extension directly from the push's `content-state` (VERIFIED: the system wakes the widget extension to render; the Live Activity sandbox has no network). Live Activity content is therefore limited to non-sensitive fields: counts, status codes, timestamps and a project label you choose (§13.3). Commands, paths, branches and file names never go into a Live Activity.
 
 ---
+
+### 0.1 Capability model: the free Personal Team is the baseline · CHANGED (rev 3)
+
+One codebase, no fork. The app detects what the signed build and the device actually allow and reports it (`PUT /push/capabilities`, §10.3); the daemon derives an **alert route** per device and everything downstream keys off that route, never off "paid" or "free".
+
+| Capability | Free Personal Team (baseline) | Evidence | With paid program later |
+|---|---|---|---|
+| Secure Enclave device + approval keys, signed decisions | Available | OBSERVED (103/103 signatures verify in Go) | same |
+| App Group, Keychain Sharing (wildcard group), widget extension | Available | OBSERVED | same |
+| Local Live Activity (started/updated only by the running app) | Available | OBSERVED (rendered on the Lock Screen) | same, plus remote |
+| Local notifications with category and Deny/Review actions | Available | OBSERVED (Deny runs in the background after Face ID unlock; device-key sign 23 ms) | same |
+| BGAppRefresh | Opportunistic only | scheduled; firing unobserved | same |
+| Push Notifications / APNs | **Unavailable** | OBSERVED (profile refused; no `aps-environment`) | enabled |
+| Time Sensitive interruption level | **Unavailable** (`.active` used) | OBSERVED (`timeSensitiveSetting = notSupported`) | enabled |
+| ActivityKit remote push / push-to-start | **Unavailable** | OBSERVED | enabled |
+| Notification Service Extension | Builds; never invoked (needs remote push) | OBSERVED | enabled |
+
+Alert routes (per device, computed by the daemon from the reported capabilities):
+
+| Route | Condition | Delivers | Used for |
+|---|---|---|---|
+| `apns` | valid APNs alert registration, notifications authorised, APNs healthy | encrypted APNs alerts, remote Live Activity | everything in §13.1–§13.4 |
+| `foreground` | app has an open authenticated stream with a heartbeat in the last 20 s | local notifications posted by the app from the stream; local Live Activity updates; in-app inbox | permission holds while the app is open; in-app alerts (§13.7) |
+| `none` | neither | nothing | hold = 0; the native prompt and Remote Control's push are the only alerts |
+
+**Closed-app alert path on the free team: Claude Code Remote Control's own "Push when actions required" (VERIFIED §2.3).** Vector sends nothing when the app is closed and never claims otherwise; Settings → Connection shows the capability state. Vector adds no third-party push, cloud relay, polling service or background-keepalive trick.
+
+Everything marked *(route `apns`)* is built and tested against `fakeapns`, and dormant until a device reports that route. Nothing in the data model, API, auth or arbiter is specific to a tier, so paid enrolment later needs no architectural change.
 
 ## 1. Reconciliation table · CHANGED (native iOS)
 
@@ -70,32 +101,32 @@ Rows changed in revision 2 are marked †.
 
 | Topic | Original vision | Grok recommendation | Decision | Reason |
 |---|---|---|---|---|
-| Remote Control | Primary interaction surface | Keep primary | **Keep primary. MC deep-links into it** (`https://claude.ai/code/<bridge id>`) | Only official full-fidelity path; RC already covers chat, model, effort, mode dropdown, prompts. |
-| MC scope | Observability, sessions, status, notifications, controlled approval | Same, narrower | **Observability + approval inbox + Git/check health. No chat, no prompt sending, no mode picker, no shell.** | Everything else duplicates RC or widens attack surface. |
+| Remote Control | Primary interaction surface | Keep primary | **Keep primary. Vector deep-links into it** (`https://claude.ai/code/<bridge id>`) | Only official full-fidelity path; RC already covers chat, model, effort, mode dropdown, prompts. |
+| Vector scope | Observability, sessions, status, notifications, controlled approval | Same, narrower | **Observability + approval inbox + Git/check health. No chat, no prompt sending, no mode picker, no shell.** | Everything else duplicates RC or widens attack surface. |
 | Agentfy | Possible starting point | UX reference only | **Do not install, fork or depend on. Borrow its payload-minimisation policy as an idea; copy no code.** | Plugin is MIT but is a 1-file shell POSTer to their cloud; our shim does more and sends nothing off-machine. |
 | Claude Code Monitor (onikan27) | Architecture reference | Strongest reference | **Reference only. Do not reuse its control features.** | MIT and well scoped, but its "permission navigation" sends keystrokes to the terminal and streams screen captures — a de facto remote shell, which this spec forbids. |
 | hoangsonww monitor | Reference | Analytics ideas | **Reference only** | MIT, but huge surface (Electron, MCP server with 97 tools, Run Agent, remote SSH sync). Wrong shape for a phone-first personal tool. |
-| Permission modes | UI exposes all six with control | Read + switch safe modes; bypass with confirmation | **Read-only display of the real mode + one supported switch (→ acceptEdits) piggybacked on an Allow. Never auto/bypass.** | No external mode API exists (VERIFIED). Mirroring RC's own restriction keeps MC from being more permissive than Anthropic's own app. |
-| Remote approvals | Allow Once / Allow / Deny on phone | Via PermissionRequest; test edge cases | **Hold-and-release bridge** (§7): MC gets first refusal for a bounded window when you are away from the Mac, then releases to the native prompt (terminal + RC). | Never blocks the native path for long; fails open to native, never fails open to "allow". |
+| Permission modes | UI exposes all six with control | Read + switch safe modes; bypass with confirmation | **Read-only display of the real mode + one supported switch (→ acceptEdits) piggybacked on an Allow. Never auto/bypass.** | No external mode API exists (VERIFIED). Mirroring RC's own restriction keeps Vector from being more permissive than Anthropic's own app. |
+| Remote approvals | Allow Once / Allow / Deny on phone | Via PermissionRequest; test edge cases | **Hold-and-release bridge** (§7): Vector gets a **head start**: while you are away from the Mac it holds the hook for a bounded window so a signed phone decision can arrive. The native prompt (terminal + RC) is shown concurrently from the first millisecond (OBSERVED) and stays authoritative; a native answer always wins. | Never delays or blocks the native path; fails open to native, never fails open to "allow". · CHANGED (rev 3) |
 | Multi-session | Required | Reconstruct from hooks/process/transcripts | **Hooks are the source of truth; PID liveness from the hook's parent process; transcript scan only for backfill on daemon start.** | Only hooks are a supported surface; transcripts are explicitly written async and may lag. |
 | Git | Branch, dirty, files, commits, ahead/behind, conflicts, PR | Local git status | **Local `git status --porcelain=v2 --branch` with `GIT_OPTIONAL_LOCKS=0`; PR/CI via `gh` opt-in per project.** | Accurate, read-only, doesn't contend with Claude's own git ops. |
 | Tests/builds | Tests, build, lint, typecheck, CI | Project scripts / CI webhooks | **Named checks defined only in the Mac-side config; phone can trigger a check by ID only; passive observation of Claude's own test runs.** | Running arbitrary commands from the phone would be a shell. |
 | PWA vs native † | Open | PWA first, native only for Live Activities | **Native SwiftUI app is the only iPhone client.** A web client may be added later against the same API but is not part of this build. | Owner decision. Native gives APNs reliability, Live Activities, Lock Screen widgets, notification actions and Secure Enclave keys, none of which the PWA could do on iPhone 12 to the same standard. |
-| Live Activities † | — | Later, if needed | **One aggregate Live Activity, started and updated remotely via ActivityKit push, while you are away and any session is active.** | Lock Screen status without opening the app; also the only Lock Screen signal for "Mac stopped reporting" (stale date, §13.3). |
+| Live Activities † | — | Later, if needed | **One aggregate Live Activity: local (started and updated by the running app) on the free team; started and updated remotely via ActivityKit push on route `apns`.** Stale-date signalling when updates stop. | Lock Screen status; the stale date is the Lock Screen "Mac not reporting" signal in both modes. · CHANGED (rev 3) |
 | Widgets † | — | — | **One Lock Screen accessory widget and one small Home Screen widget, fed from an App Group snapshot.** | Always-available glance when no Live Activity is running. |
 | Go vs Node | Open | Go or Node | **Go** | The hook shim runs on every hook event; a Go binary starts in a few ms, Node in tens of ms. One static binary, easy launchd. |
 | SQLite | Open | SQLite | **SQLite (WAL), pure-Go driver, single writer goroutine** | Local, transactional, no server. |
 | Tailscale | Preferred | Preferred | **Tailscale, with `tailscale serve` terminating HTTPS on the tailnet; daemon binds 127.0.0.1 only; Funnel forbidden.** | Valid TLS cert with zero inbound ports; the iPhone Tailscale app provides the tunnel. |
-| APNs † | Open | APNs later, local first | **APNs, token-based (.p8 key), sent directly from the daemon over HTTP/2. No relay, no third-party push service.** | Only way to reach a native app when it's not running. Alert content is end-to-end encrypted to the phone (§13.2). |
+| APNs † | Open | APNs later, local first | **APNs is an optional capability (route `apns`).** Token-based (.p8 key), sent directly from the daemon over HTTP/2 when a device reports the route. No relay, no third-party push service. Alert content is end-to-end encrypted to the phone (§13.2). On the free Personal Team it is unavailable (OBSERVED) and route `foreground` applies (§0.1). | Only way to reach a closed native app; not obtainable on the free team. · CHANGED (rev 3) |
 | WebSockets | Assumed | WebSocket | **SSE for the live stream; HTTPS POST for every action.** | The stream is read-only by construction (no inbound command channel); `Last-Event-ID` gives free resume. This makes monitor/control separation structural. |
 | Transcript access | Not specified | Read for history, not control | **Never read transcript content. Only stat transcript files (mtime, size) for backfill/liveness hints.** | Privacy; transcripts are written async and RC already shows the conversation. |
 | Control protocol | Hoped for | Don't invent | **None used.** Agent SDK control requests only exist for SDK-launched sessions; your sessions are interactive CLI sessions. | Don't design on surfaces that don't apply. |
-| Hooks | Yes | Yes | **Command hooks, exec form, one Go binary (`mc hook`) for all events; only `PermissionRequest` is synchronous; all others `async: true`.** | Zero added latency to tool calls; daemon outages never surface as hook errors in your transcript. |
+| Hooks | Yes | Yes | **Command hooks, exec form, one Go binary (`vector hook`) for all events; only `PermissionRequest` is synchronous; all others `async: true`.** | Zero added latency to tool calls; daemon outages never surface as hook errors in your transcript. |
 | Device keys † | — | — | **Two non-exportable Secure Enclave P-256 keys per phone: a device key (unlocked use) and an approval key gated by Face ID (`.biometryCurrentSet`). The server verifies ECDSA signatures; a local Face ID result is never trusted by itself.** | Cryptographic proof that the paired phone, with its enrolled face, approved this exact request. |
 | Security model † | Private, audited | Capability separation | **Five layers: tailnet-only reachability, owner identity check, device-key-bound short-lived bearer tokens with scopes, per-decision Face-ID-gated signatures over the exact request, full audit with stored signatures.** Deny needs only the device key. | Asymmetric: the safe action is cheap, the risky action is gated by something the server can verify. |
-| Public internet exposure | None | None | **None. `mc doctor` fails if Funnel is on or the daemon listens on a non-loopback address.** Outbound only: APNs. | — |
-| Notifications † | Permission, completed, failed, disconnected, Mac unreachable | APNs/local | **APNs alerts for permission needed, long turn completed, turn failed, session lost, check failed, daemon crash recovered. "Mac unreachable" appears on the Lock Screen as a stale Live Activity and in-app as a banner — not as a push.** | A sleeping or offline Mac cannot push, and we refuse to add a cloud watchdog. The Live Activity stale date turns silence into a visible signal. |
-| Distribution † | — | — | **Personal build only: TestFlight internal testing (production APNs) for daily use; Xcode development builds (sandbox APNs) for development.** No App Store listing. | Single user. The daemon records the APNs environment per token. |
+| Public internet exposure | None | None | **None. `vector doctor` fails if Funnel is on or the daemon listens on a non-loopback address.** Outbound only: APNs. | — |
+| Notifications † | Permission, completed, failed, disconnected, Mac unreachable | APNs/local | **Route `apns`: APNs alerts for permission needed, long turn completed, turn failed, session lost, check failed, daemon crash recovered. Route `foreground`: the same kinds as local notifications while the app is open. Closed app on the free team: Remote Control's own push.** "Mac unreachable" is a stale Live Activity and an in-app banner, never a push. | A sleeping or offline Mac cannot push, and we refuse a cloud watchdog. · CHANGED (rev 3) |
+| Distribution † | — | — | **Personal build only: Xcode development build signed by the free Personal Team, re-signed and reinstalled at least every 7 days; TestFlight and production APNs only after paid enrolment.** No App Store listing. | Single user. The daemon records the APNs environment per token when route `apns` exists. · CHANGED (rev 3) |
 | Future extensibility † | Required | Interfaces up front | **Versioned event envelope, adapter layer per Claude Code hook schema version, raw hook capture with 72 h retention, capability scopes, and a key-type field on signed statements so another client type (e.g. a web client using WebAuthn) can be added later without changing decision semantics.** | New hook events become new adapters; new clients become new key types. |
 
 ---
@@ -109,17 +140,17 @@ Rows changed in revision 2 are marked †.
 | `default` (UI "Manual") | VERIFIED | Reads only without asking | Yes (Shift+Tab, selectors) | Only via `setMode` in a PermissionRequest answer | Selectable |
 | `acceptEdits` | VERIFIED | Reads, in-scope edits, common FS commands | Yes | Same | Selectable |
 | `plan` | VERIFIED | Research/plan; edits blocked until plan approved | Yes | Same | Selectable |
-| `auto` | VERIFIED | Classifier reviews actions; built-in default on recent versions; available on all plans with supported models | Yes | Same (MC will not use it) | **Not selectable** |
+| `auto` | VERIFIED | Classifier reviews actions; built-in default on recent versions; available on all plans with supported models | Yes | Same (Vector will not use it) | **Not selectable** |
 | `dontAsk` | VERIFIED | Would-prompt → denied | Start flag only; never in cycle | — | Not offered |
 | `bypassPermissions` | VERIFIED | Everything; isolated environments only | Only if session launched with it enabled | `setMode` to bypass reported dropped/no-op | **Not selectable** |
 
-Mode is observable: `permission_mode` is a common input field on most hook events ("Manual" arrives as `"default"`) (VERIFIED). It is **not** pushed on change; MC learns a Shift+Tab change at the next hook event. The UI therefore shows "Mode: Accept Edits · as of 14:02" (INFERRED consequence; E5 measures staleness).
+Mode is observable: `permission_mode` is a common input field on most hook events ("Manual" arrives as `"default"`) (VERIFIED). It is **not** pushed on change; Vector learns a Shift+Tab change at the next hook event. The UI therefore shows "Mode: Accept Edits · as of 14:02" (INFERRED consequence; E5 measures staleness).
 
-### 2.2 Hook events MC subscribes to
+### 2.2 Hook events Vector subscribes to
 
-All VERIFIED as existing in the current Hooks reference. "Decision" = whether MC uses the event's decision control (it only does for PermissionRequest).
+All VERIFIED as existing in the current Hooks reference. "Decision" = whether Vector uses the event's decision control (it only does for PermissionRequest).
 
-| Event | Mode | Why MC needs it | Key fields used |
+| Event | Mode | Why Vector needs it | Key fields used |
 |---|---|---|---|
 | `SessionStart` | async | Session birth; `source` = startup/resume/clear/compact/fork | session_id, cwd, transcript_path, source, model?, session_title? |
 | `SessionEnd` | sync, 2 s (see §5.2) | Session death; reason = clear/resume/logout/prompt_input_exit/other | reason |
@@ -132,13 +163,13 @@ All VERIFIED as existing in the current Hooks reference. "Decision" = whether MC
 | `Notification` | async | `permission_prompt` (native dialog is up), `idle_prompt`, `agent_needs_input`, `elicitation_dialog`, `agent_completed` | notification type, message |
 | `Stop` | async | Turn done | last_assistant_message (preview only) |
 | `StopFailure` | async | Turn failed (rate_limit, overloaded, auth, billing, server_error, …) | error type |
-| `SubagentStart` / `SubagentStop` | async | Subagent activity | agent_id, agent_type |
+| `SubagentStart` / `SubagentStop` | async | Subagent activity | agent_id, agent_type. **`SubagentStop` with empty `agent_type` and no matching `SubagentStart` is an internal once-per-turn event (OBSERVED); the adapter drops it and never reads or stores its `last_assistant_message`.** · CHANGED (rev 3) |
 | `CwdChanged` | async | Repo association | cwd |
 | `PreCompact` | async | Context compaction marker | trigger |
 
 Not subscribed (and why): `MessageDisplay` (would see assistant text on every batch — privacy and load), `InstructionsLoaded`, `FileChanged`, `ConfigChange`, `Elicitation*` (Notification covers the "needs you" signal), `Worktree*` (cwd covers it), `TaskCreated/Completed`, `PostToolBatch`, `Pre/PostModelSwitch`, `Setup`.
 
-Hook handler facts relied upon (all VERIFIED): handlers can be command/http/mcp_tool/prompt/agent; default timeout 600 s for command; matching hooks run in parallel; `async: true` runs in background without blocking; command hooks run with no controlling terminal; exit 0 with no output = no decision; hook entries merge across user/project/local settings; `disableAllHooks` exists; HTTP hooks treat connection failure as a non-blocking error (shown as a hook-error notice in the transcript, which is why MC uses a command shim instead).
+Hook handler facts relied upon (all VERIFIED): handlers can be command/http/mcp_tool/prompt/agent; default timeout 600 s for command; matching hooks run in parallel; `async: true` runs in background without blocking; command hooks run with no controlling terminal; exit 0 with no output = no decision; hook entries merge across user/project/local settings; `disableAllHooks` exists; HTTP hooks treat connection failure as a non-blocking error (shown as a hook-error notice in the transcript, which is why Vector uses a command shim instead).
 
 ### 2.3 Remote Control facts relied upon (VERIFIED)
 
@@ -147,32 +178,32 @@ Hook handler facts relied upon (all VERIFIED): handlers can be command/http/mcp_
 - Laptop sleep / network drop: reconnects automatically when the machine comes back. Server mode gives up after ~10 min of outage; interactive mode retries indefinitely.
 - Permission prompts and `AskUserQuestion` stay open until answered.
 - Push: "Push when Claude decides" and "Push when actions required" toggles; skipped while you're focused on the terminal; `CLAUDE_CLIENT_PRESENCE_FILE` suppresses while a marker file exists.
-- RC stores the session transcript on Anthropic servers while connected. (Relevant to the privacy story: MC adds no new off-machine copy; RC already is one.)
+- RC stores the session transcript on Anthropic servers while connected. (Relevant to the privacy story: Vector adds no new off-machine copy; RC already is one.)
 
 ### 2.4 Things that are UNKNOWN and how the design absorbs them · CHANGED (native iOS)
 
 | ID | Unknown | Experiment | Pre-decided fallback (architecture unchanged) |
 |---|---|---|---|
-| U1 | While a sync `PermissionRequest` hook is still running, is the native dialog (terminal + RC app) already shown, or deferred until the hook returns? | E1 | If shown concurrently: the bridge releases the instant MC sees `Notification(permission_prompt)` for that session, and phone decisions after release are refused (409). If deferred: hold window applies as designed. Both paths are implemented; E1 sets the default `hold_seconds`. |
-| U2 | If the hook returns a decision after the user already answered natively, which wins? | E2 | Never let it happen: release-on-native rule above + daemon refuses late decisions. |
+| U1 | While a sync `PermissionRequest` hook is still running, is the native dialog (terminal + RC app) already shown, or deferred until the hook returns? | E1 | **RESOLVED (OBSERVED): shown concurrently** (≤ ~30 ms after the hook starts). `Notification(permission_prompt)` arrives ~6 s later and is not a release trigger. Release triggers: §7.2. `hold_seconds` default stays 60. |
+| U2 | If the hook returns a decision after the user already answered natively, which wins? | E2 | **RESOLVED (OBSERVED): the native answer wins; late hook output is ignored** (including a late `setMode`). Native Allow does not kill the hook; native Deny kills it (SIGTERM). Late phone decisions are harmless but ineffective; they are `delivered` and never claimed as applied until outcome correlation (§7.4). |
 | U3 | Is the shim's parent PID the `claude` process when hooks use exec form? | E3 | If not: walk up the process tree (`ps -o ppid=`) until an executable named `claude`/`node` with argv containing `claude`; if still ambiguous, liveness falls back to SessionEnd + 10 min inactivity. |
 | U4 | Does a permission-approved tool reliably produce `PostToolUse`/`PostToolUseFailure` that we can correlate without `tool_use_id`? | E4 | Correlate by (session_id, tool_name, sha256 of canonical tool_input, ±120 s). If correlation fails, the request shows "decided" without "outcome". |
 | U5 | How stale can the displayed mode get? | E5 | Display "as of" timestamp always; nothing else depends on mode freshness. |
 | U6 | Subagent event completeness across CLI / VS Code / Desktop-hosted sessions | E6 | Subagent rows show "partial" badge when SubagentStart lacks a matching Stop within session lifetime. |
 | U7 | Does `$CLAUDE_CODE_BRIDGE_SESSION_ID` equal the ID in the `claude.ai/code/<id>` URL, and does that URL open the Claude app as a universal link? | E7 | If the ID differs: deep link opens `https://claude.ai/code` (session list). If the universal link opens Safari instead of the Claude app: the app shows a "Copy link / Open Claude" pair and opens the Claude app by its URL scheme if one is discoverable at E7, else Safari. |
-| U8 † | APNs alert delivery latency on iPhone 12 / iOS 27 within the hold window, including Focus modes, Low Power Mode, and NSE decryption time | E9 | Hold window stays tunable; inbox in-app is the source of truth; the native terminal/RC prompt is the backstop after release. Permission alerts use the `time-sensitive` interruption level so a Focus that allows time-sensitive alerts lets them through. |
+| U8 † | APNs alert delivery latency on iPhone 12 / iOS 27 within the hold window | E9 | **BLOCKED on the free team (OBSERVED); route `apns` only.** Free-team equivalent: in-app local notification latency from the stream while the app is open. Hold window stays tunable. |
 | U9 † | App behaviour when backgrounded for long periods (SSE dropped, snapshot freshness) | E10 | Designed for it: SSE only while foreground; reconnect with `Last-Event-ID` on `scenePhase == .active`; snapshot refetch on gaps; widgets and Live Activity show their own freshness timestamps. |
 | U10 | Exit status for Bash on `PostToolUse` vs `PostToolUseFailure` (does non-zero exit count as failure?) | E8 | Passive test detection records "ran"/"failed tool" only; authoritative test state comes from configured checks (§12). |
-| U11 † | Real ActivityKit push budget for this app on iPhone 12 (priority 10 throttling; `frequentPushesEnabled`) | E16 | Routine updates use priority 5 (documented as not counting toward the budget); priority 10 only on transitions into/out of "needs you". If throttled, coalescing interval rises from 30 s to 120 s automatically when APNs or the device reports throttling. |
-| U12 † | Push-to-start reliability and wake-for-token behaviour on iOS 27 (documented for iOS 17.2+/18+) | E15 | If push-to-start fails or is disabled: the app starts the Live Activity itself whenever it comes to the foreground while sessions are active; alerts and widgets still work. |
+| U11 † | Real ActivityKit push budget (priority 10 throttling; `frequentPushesEnabled`) | E16 | **BLOCKED on the free team; route `apns` only.** Fallback defaults unchanged (priority 5 routine; coalescing 30 s, rising to 120 s on throttling). Local activity updates are not push-budgeted. |
+| U12 † | Push-to-start reliability and wake-for-token behaviour on iOS 27 | E15 | **BLOCKED on the free team (OBSERVED: no push-to-start token is delivered).** Local start when the app is active is the free-team path (OBSERVED to work). Remote start stays designed for route `apns`. |
 | U13 † | Whether a lock-screen notification action ("Deny") completes the challenge → sign → POST round trip reliably before the hold expires | E17 | Deny action falls back to opening the app at the request; the hold-and-release backstop still applies. |
-| U14 † | Secure Enclave key behaviour across iOS updates, device restore, and Face ID re-enrolment | E11 | Biometry change invalidates only the approval key (by design, `.biometryCurrentSet`); `mc pair --rekey-approval` re-issues it. Device key loss (restore to new phone) = re-pair. |
+| U14 † | Secure Enclave key behaviour across iOS updates, device restore, and Face ID re-enrolment | E11 | Biometry change invalidates only the approval key (by design, `.biometryCurrentSet`); `vector pair --rekey-approval` re-issues it. Device key loss (restore to new phone) = re-pair. |
 
 ---
 
 ## 3. Final product definition · CHANGED (native iOS)
 
-**Claude Mission Control is a single-user, self-hosted companion to Claude Code on one Mac. A Go daemon collects Claude Code hook events from every local session, Git state, and configured check results into SQLite. A native SwiftUI iPhone app, reachable to the daemon only over the owner's tailnet, shows all sessions, a global activity feed, Git and check health, audit history, and an inbox of pending permission requests that can be answered with a Face-ID-gated, server-verified signature when the owner is away from the Mac. APNs delivers alerts; an ActivityKit Live Activity and a Lock Screen widget show live status. Claude Code Remote Control remains the place to read and steer conversations; Mission Control links into it and never sends prompts, changes modes freely, or runs arbitrary commands.**
+**Vector is a single-user, self-hosted companion to Claude Code on one Mac. A Go daemon collects Claude Code hook events from every local session, Git state, and configured check results into SQLite. A native SwiftUI iPhone app, reachable to the daemon only over the owner's tailnet, shows all sessions, a global activity feed, Git and check health, audit history, and an inbox of pending permission requests that can be answered with a Face-ID-gated, server-verified signature when the owner is away from the Mac. APNs delivers alerts; an ActivityKit Live Activity and a Lock Screen widget show live status. Claude Code Remote Control remains the place to read and steer conversations; Vector links into it and never sends prompts, changes modes freely, or runs arbitrary commands.**
 
 In scope (complete product, all built before "done"):
 
@@ -181,8 +212,8 @@ In scope (complete product, all built before "done"):
 3. Permission inbox with Deny / Allow once / Allow for this session / Allow + switch to Accept Edits, each a signed, audited decision.
 4. Global activity feed.
 5. Projects: repos with Git state, PR/CI (opt-in), checks with history, trigger-by-ID.
-6. APNs notifications: permission needed (with Deny / Review actions), turn completed (configurable), turn failed, session lost, check failed, daemon restarted after crash.
-7. Live Activity: aggregate status of active sessions while you're away, with stale-date signalling when the Mac stops reporting.
+6. Alerts (APNs on route `apns`, local notifications on route `foreground`): permission needed (with Deny / Review actions), turn completed (configurable), turn failed, session lost, check failed, daemon restarted after crash.
+7. Live Activity: aggregate status of active sessions; local (app-updated) on the free team, remote on route `apns`; stale-date signalling when updates stop.
 8. Lock Screen accessory widget and small Home Screen widget.
 9. Connection health: tailnet reachable, daemon up, per-session process alive, last heartbeat, last Mac wake, APNs status.
 10. Audit screen: decisions, auth events, device changes, with signature verification status.
@@ -199,14 +230,14 @@ Out of scope permanently: sending prompts, reading/streaming conversation text, 
  MacBook (always-on, caffeinate)                                    iPhone 12 (iOS 27)
  ┌──────────────────────────────────────────────────────────┐       ┌───────────────────────────────┐
  │ claude (session A) ─┐                                    │       │ Claude app (Remote Control)   │
- │ claude (session B) ─┼─ hooks (exec form) ─► mc hook ──┐  │       │   chat, mode, prompts         │
+ │ claude (session B) ─┼─ hooks (exec form) ─► vector hook ──┐  │       │   chat, mode, prompts         │
  │ claude rc server   ─┘   async except PermissionRequest│  │       └──────────────▲────────────────┘
  │                                                       │  │                      │ universal link
- │   ~/Library/Application Support/MissionControl/       │  │       ┌──────────────┴────────────────┐
- │     mc.sock (0600) ◄──────────────────────────────────┘  │       │ Mission Control (SwiftUI app) │
+ │   ~/Library/Application Support/Vector/       │  │       ┌──────────────┴────────────────┐
+ │     vector.sock (0600) ◄──────────────────────────────────┘  │       │ Vector (SwiftUI app) │
  │     spool/*.jsonl (when daemon down)                     │       │  SSE stream (foreground)      │
  │                                                          │       │  HTTPS POST (signed actions)  │
- │  mc daemon (Go, launchd LaunchAgent)                     │       │  Secure Enclave keys (2)      │
+ │  vector daemon (Go, launchd LaunchAgent)                     │       │  Secure Enclave keys (2)      │
  │   ├ ingest      socket server, spool replay              │       │ ├ Widget ext: Live Activity,  │
  │   ├ normalize   adapters: claudehooks/2026-10            │       │ │  Lock Screen + Home widgets │
  │   ├ store       SQLite WAL, single writer                │       │ └ Notification Service ext:   │
@@ -226,13 +257,13 @@ Out of scope permanently: sending prompts, reading/streaming conversation text, 
 
 | Layer | Choice |
 |---|---|
-| Daemon + CLI + hook shim | One Go binary `mc` (Go 1.23+). Subcommands: `daemon`, `hook`, `install`, `uninstall`, `apns`, `pair`, `devices`, `doctor`, `status`, `audit`, `checks`, `lockdown`. |
+| Daemon + CLI + hook shim | One Go binary `vector` (Go 1.23+). Subcommands: `daemon`, `hook`, `install`, `uninstall`, `apns`, `pair`, `devices`, `doctor`, `status`, `audit`, `checks`, `lockdown`. |
 | Persistence | SQLite 3 in WAL mode via `modernc.org/sqlite` (pure Go, no cgo). Migrations embedded, forward-only. |
 | Hook → daemon IPC | Unix domain socket, newline-delimited JSON, file mode 0600 in a 0700 directory. |
 | Real-time to phone | Server-Sent Events, `GET /api/v1/stream`, bearer-token auth, resume by `Last-Event-ID`. Foreground only. |
 | Actions from phone | HTTPS POST JSON; decisions and admin actions carry an ECDSA P-256 signature over a statement; idempotency key required. |
 | iPhone client | Native app: Swift 6, SwiftUI, Observation, URLSession, CryptoKit (Secure Enclave), LocalAuthentication, UserNotifications, ActivityKit, WidgetKit, App Intents, BackgroundTasks. No third-party Swift dependencies. Deployment target iOS 18.0 (needed for `input-push-token` push-to-start; device runs iOS 27). |
-| App extensions | Widget extension (Live Activity + widgets); Notification Service Extension. Shared Swift package `MCKit`. App Group + shared Keychain access group. |
+| App extensions | Widget extension (Live Activity + widgets); Notification Service Extension. Shared Swift package `VectorKit`. App Group + shared Keychain access group. |
 | Network | Tailscale; `tailscale serve --bg --https=443 http://127.0.0.1:7317`. MagicDNS name `<mac>.<tailnet>.ts.net`. Tailscale iOS app on the phone. |
 | Auth | QR pairing code → two Secure Enclave keys registered → challenge-signed short-lived bearer tokens; per-decision signatures (approval key gated by Face ID). |
 | Notifications | APNs token-based auth (ES256 JWT from a `.p8` key kept in the macOS Keychain), HTTP/2 from the daemon, alert pushes encrypted end-to-end for the NSE, `liveactivity` pushes for the Live Activity. |
@@ -241,8 +272,8 @@ Out of scope permanently: sending prompts, reading/streaming conversation text, 
 
 ### 4.2 Why one binary, three roles
 
-- `mc hook <Event>` is spawned by Claude Code per hook event. It must start fast, never block Claude unless it's PermissionRequest, never print anything except a decision, and never fail visibly. It reads stdin, wraps it, writes to the socket (or spool), exits 0.
-- `mc daemon` is the long-lived process under launchd.
+- `vector hook <Event>` is spawned by Claude Code per hook event. It must start fast, never block Claude unless it's PermissionRequest, never print anything except a decision, and never fail visibly. It reads stdin, wraps it, writes to the socket (or spool), exits 0.
+- `vector daemon` is the long-lived process under launchd.
 - Everything else is admin CLI. Sharing one binary guarantees the shim and daemon always speak the same protocol version after an upgrade.
 
 
@@ -258,32 +289,32 @@ Out of scope permanently: sending prompts, reading/streaming conversation text, 
 | `$CLAUDE_CODE_BRIDGE_SESSION_ID` env (read by shim) | RC deep link | — |
 | Shim parent PID + process start time | Liveness | Any signal sending to Claude |
 | `transcript_path` stat (mtime/size only) | Backfill on daemon start, "recently active" hint | Reading content — never |
-| `claude --version` (run by `mc doctor`) | Compatibility warnings | — |
+| `claude --version` (run by `vector doctor`) | Compatibility warnings | — |
 | Agent SDK / control protocol | — | Not applicable to interactive CLI sessions |
 | PTY / AppleScript / screen capture | — | Forbidden |
 
 ### 5.2 Hook installation
 
-`mc install` merges this block into `~/.claude/settings.json` (user scope = all projects), after writing `settings.json.mc-backup-<timestamp>`. Entries are identified by the absolute path of the `mc` binary; `mc uninstall` removes exactly those entries and nothing else. Project/local settings are never touched.
+`vector install` merges this block into `~/.claude/settings.json` (user scope = all projects), after writing `settings.json.vector-backup-<timestamp>`. Entries are identified by the absolute path of the `vector` binary; `vector uninstall` removes exactly those entries and nothing else. Project/local settings are never touched.
 
 ```json
 {
   "hooks": {
-    "SessionStart":       [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/mc", "args": ["hook", "SessionStart"], "async": true }] }],
-    "SessionEnd":         [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/mc", "args": ["hook", "SessionEnd"], "timeout": 2 }] }],
-    "UserPromptSubmit":   [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/mc", "args": ["hook", "UserPromptSubmit"], "async": true }] }],
-    "PreToolUse":         [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/mc", "args": ["hook", "PreToolUse"], "async": true }] }],
-    "PostToolUse":        [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/mc", "args": ["hook", "PostToolUse"], "async": true }] }],
-    "PostToolUseFailure": [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/mc", "args": ["hook", "PostToolUseFailure"], "async": true }] }],
-    "PermissionRequest":  [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/mc", "args": ["hook", "PermissionRequest"], "timeout": 150 }] }],
-    "PermissionDenied":   [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/mc", "args": ["hook", "PermissionDenied"], "async": true }] }],
-    "Notification":       [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/mc", "args": ["hook", "Notification"], "async": true }] }],
-    "Stop":               [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/mc", "args": ["hook", "Stop"], "async": true }] }],
-    "StopFailure":        [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/mc", "args": ["hook", "StopFailure"], "async": true }] }],
-    "SubagentStart":      [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/mc", "args": ["hook", "SubagentStart"], "async": true }] }],
-    "SubagentStop":       [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/mc", "args": ["hook", "SubagentStop"], "async": true }] }],
-    "CwdChanged":         [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/mc", "args": ["hook", "CwdChanged"], "async": true }] }],
-    "PreCompact":         [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/mc", "args": ["hook", "PreCompact"], "async": true }] }]
+    "SessionStart":       [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/vector", "args": ["hook", "SessionStart"], "async": true }] }],
+    "SessionEnd":         [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/vector", "args": ["hook", "SessionEnd"], "timeout": 2 }] }],
+    "UserPromptSubmit":   [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/vector", "args": ["hook", "UserPromptSubmit"], "async": true }] }],
+    "PreToolUse":         [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/vector", "args": ["hook", "PreToolUse"], "async": true }] }],
+    "PostToolUse":        [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/vector", "args": ["hook", "PostToolUse"], "async": true }] }],
+    "PostToolUseFailure": [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/vector", "args": ["hook", "PostToolUseFailure"], "async": true }] }],
+    "PermissionRequest":  [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/vector", "args": ["hook", "PermissionRequest"], "timeout": 150 }] }],
+    "PermissionDenied":   [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/vector", "args": ["hook", "PermissionDenied"], "async": true }] }],
+    "Notification":       [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/vector", "args": ["hook", "Notification"], "async": true }] }],
+    "Stop":               [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/vector", "args": ["hook", "Stop"], "async": true }] }],
+    "StopFailure":        [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/vector", "args": ["hook", "StopFailure"], "async": true }] }],
+    "SubagentStart":      [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/vector", "args": ["hook", "SubagentStart"], "async": true }] }],
+    "SubagentStop":       [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/vector", "args": ["hook", "SubagentStop"], "async": true }] }],
+    "CwdChanged":         [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/vector", "args": ["hook", "CwdChanged"], "async": true }] }],
+    "PreCompact":         [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/vector", "args": ["hook", "PreCompact"], "async": true }] }]
   }
 }
 ```
@@ -291,10 +322,10 @@ Out of scope permanently: sending prompts, reading/streaming conversation text, 
 Rules:
 - `SessionEnd` is synchronous with `timeout: 2` because the docs give SessionEnd hooks a shared 1.5 s budget and async background work may be cut when the process exits (INFERRED). The shim's socket write is sub-millisecond; spool fallback is a local file append.
 - `PermissionRequest` timeout (150 s) must exceed the shim's own hard deadline (`hold_seconds_max` 120 s + 5 s). Claude Code must never kill the shim; the shim always exits on its own.
-- `mc install` refuses to proceed if `disableAllHooks` is true at user level and tells you why.
-- `mc doctor` re-reads the merged effective settings and verifies every entry is present.
+- `vector install` refuses to proceed if `disableAllHooks` is true at user level and tells you why.
+- `vector doctor` re-reads the merged effective settings and verifies every entry is present.
 
-### 5.3 The shim (`mc hook <Event>`)
+### 5.3 The shim (`vector hook <Event>`)
 
 ```
 1. Read stdin fully (cap 1 MiB; larger → truncate tool_input fields, set "truncated": true).
@@ -302,20 +333,20 @@ Rules:
    { "v": 1, "type": "hook", "event": "<Event>",
      "shim_ts": "<RFC3339Nano>", "shim_mono": <ns since boot>,
      "ppid": <getppid()>, "ppid_start": <kinfo_proc start time, unix µs>,
-     "bridge_session_id": $CLAUDE_CODE_BRIDGE_SESSION_ID or null,
+     "bridge_session_id": $CLAUDE_CODE_BRIDGE_SESSION_ID or null,   // per-frame; the daemon latches it (§6.1)
      "claude_code_remote": $CLAUDE_CODE_REMOTE or null,
      "raw": <stdin JSON object> }
 3. If Event != PermissionRequest:
-     connect mc.sock (timeout 50 ms) → write frame → close → exit 0
+     connect vector.sock (timeout 50 ms) → write frame → close → exit 0
      on any failure → append frame to spool/<yyyymmdd>.jsonl (O_APPEND, 0600) → exit 0
 4. If Event == PermissionRequest:
      frame.type = "permission_request"
-     connect mc.sock (timeout 50 ms); on failure → exit 0 with no output (native prompt)
+     connect vector.sock (timeout 50 ms); on failure → exit 0 with no output (native prompt)
      write frame; read one response line with deadline = server-provided hold + 5 s, hard cap 125 s
      response {"v":1,"type":"permission_response","output": <object|null>}
      if output != null → print JSON.stringify(output) to stdout → exit 0
      else → exit 0 with no output
-5. Never write to stderr except under MC_DEBUG=1. Never exit non-zero.
+5. Never write to stderr except under VECTOR_DEBUG=1. Never exit non-zero.
 ```
 
 The shim does not redact. Redaction happens in the daemon, before anything is persisted, so the policy lives in one place. The raw frame crosses only a 0600 Unix socket on the same machine.
@@ -327,6 +358,7 @@ The shim does not redact. Redaction happens in the daemon, before anything is pe
 - Required-field check per event (e.g. PreToolUse requires `session_id`, `tool_name`). Missing → emit `hook.parse_error` (severity warning) and keep the raw frame in `raw_hook_events`.
 - Unknown top-level keys are recorded as `unknown_fields` on the normalized event (names only, never values) so drift shows up in Health.
 - Unknown event names → `claude.unknown_event` with the name.
+- Internal `SubagentStop` (empty `agent_type`, no open `SubagentStart` for that `agent_id`) is dropped before normalisation and only counted; the adapter never touches its `last_assistant_message`. (OBSERVED: fires once after every turn.) · CHANGED (rev 3)
 - A new Claude Code schema generation = a new adapter file + fixtures; the normalized schema stays.
 
 ---
@@ -335,11 +367,12 @@ The shim does not redact. Redaction happens in the daemon, before anything is pe
 
 ### 6.1 Identity
 
-- **Session** = one Claude Code conversation, keyed by Claude's `session_id`. MC assigns its own ULID `id`; `claude_session_id` is unique.
+- **Session** = one Claude Code conversation, keyed by Claude's `session_id`. Vector assigns its own ULID `id`; `claude_session_id` is unique.
 - **Process** = the `claude` OS process hosting it, identified by `(pid, pid_start_us)` from the shim. One process can host several sessions over time (`/clear`, `/resume`, `fork`). One RC server process hosts many sessions concurrently.
-- **Lineage**: `SessionStart.source ∈ {clear, resume, fork, compact}` links to the predecessor session in the same process: `predecessor_session_id` is the last session seen on that `(pid, pid_start_us)`.
+- **Lineage**: `SessionStart.source ∈ {clear, resume, fork}` links to the predecessor session in the same process: `predecessor_session_id` is the last session seen on that `(pid, pid_start_us)`. **`source = compact` keeps the same `session_id` (OBSERVED: `PreCompact` then `SessionStart(compact)`, no `SessionEnd`); it creates no new session and no predecessor link and only emits `context.compacted` on the existing session.** `clear` emits `SessionEnd(clear)` then `SessionStart(clear)` with a new `session_id`. · CHANGED (rev 3)
+- **Remote Control bridge id**: `CLAUDE_CODE_BRIDGE_SESSION_ID` is absent on `SessionStart` (before RC connects) and on `SessionEnd` (OBSERVED). The daemon **latches** `bridge_session_id` onto the process binding from the first frame that carries a non-empty value, keeps it across later frames that omit it, and **clears it when the process ends** (liveness loss or process change), never because a frame omits it. Sessions in the same process inherit the latched id. · CHANGED (rev 3)
 
-Duplicate handling: the same `claude_session_id` seen from a different `(pid, start)` = resumed in another terminal. MC updates the process binding and records `session.process_changed`. Two live processes reporting the same session ID at once → both bindings kept, session flagged `contended` (RC docs describe this case refusing to start RC in the second terminal).
+Duplicate handling: the same `claude_session_id` seen from a different `(pid, start)` = resumed in another terminal. Vector updates the process binding and records `session.process_changed`. Two live processes reporting the same session ID at once → both bindings kept, session flagged `contended` (RC docs describe this case refusing to start RC in the second terminal).
 
 ### 6.2 State machine
 
@@ -357,6 +390,8 @@ Duplicate handling: the same `claude_session_id` seen from a different `(pid, st
  any ── SessionEnd ──► ended(reason)
  any ── process dead (liveness) ──► lost          lost ── any hook event ──► (previous live state)
  any ── no events 6h AND process unknown ──► stale (display only)
+ awaiting_permission ── delivered deny+interrupt, or native deny (shim killed, socket closes) ──► idle
+        (no Stop is emitted after an interrupt or a native deny, OBSERVED, so the decision/abandon event itself ends the turn)
 ```
 
 `status` is derived from events only; there is no client-settable status.
@@ -370,7 +405,7 @@ Duplicate handling: the same `claude_session_id` seen from a different `(pid, st
 ### 6.4 Daemon restart recovery · CHANGED (native iOS: wording only — "Web Push" → "APNs alert")
 
 On start:
-1. Open DB; if the previous `daemon_runs` row has no `clean_shutdown_at` → record crash, APNs alert "Mission Control restarted after a crash" (once per hour max).
+1. Open DB; if the previous `daemon_runs` row has no `clean_shutdown_at` → record crash, APNs alert "Vector restarted after a crash" (once per hour max).
 2. Replay `spool/*.jsonl` in file order through the normal ingest path, then delete each file after its last frame commits. Frames carry `shim_ts`; ordering within a session is by `(shim_mono, arrival)`.
 3. Liveness sweep over all non-ended sessions.
 4. Backfill hint: for each `~/.claude/projects/*/*.jsonl` modified in the last 24 h whose stem is not a known `claude_session_id`, create a session in state `stale` with `discovered_via = 'transcript_stat'`, cwd decoded from the directory name only if unambiguous, else null. No content is read.
@@ -386,7 +421,7 @@ Ingest is a single goroutine draining a buffered channel (cap 4096) into one SQL
 
 ### 7.1 Principles
 
-1. **The native permission path is the authority.** MC can answer first; it can never stop the native prompt from eventually appearing.
+1. **The native permission path is the authority.** Vector can answer first; it can never stop the native prompt from eventually appearing.
 2. **Fail toward the native prompt, never toward Allow.** Every failure (daemon down, phone offline, timeout, malformed decision, bad signature, race) results in "no decision", which means the normal dialog in the terminal and RC app.
 3. **Deny is cheap, Allow is gated — and both are proven, not asserted.** Every decision carries an ECDSA signature from a Secure Enclave key on the paired phone over a statement naming the request, the decision and the hash of the exact tool input shown. Deny may be signed with the device key (no Face ID). Every Allow must be signed with the approval key, which the Secure Enclave will only use after a successful Face ID match against the currently enrolled face. The server verifies the signature; it never trusts a client-reported "Face ID succeeded".
 4. **No rule persistence from the phone.** Only `destination: "session"` (memory-only, cleared when the session ends) is ever sent. Never `localSettings`, `projectSettings`, `userSettings`.
@@ -395,36 +430,39 @@ Ingest is a single goroutine draining a buffered channel (cap 4096) into one SQL
 ### 7.2 Hold-and-release flow
 
 ```text
-Claude Code ── PermissionRequest ──► mc hook ──(socket)──► daemon.arbiter
+Claude Code ── PermissionRequest ──► vector hook ──(socket)──► daemon.arbiter
                                                             │
                          ┌──────────────────────────────────┤ compute hold_seconds:
                          │ 0  if presence.active (HID idle < presence_idle_s, default 90 s)
-                         │ 0  if no device with 'approve' scope has: a valid APNs alert
-                         │    registration, notifications authorised (per /push/capabilities),
-                         │    an unrevoked approval key, and APNs healthy for its environment
+                         │ 0  if no device with 'approve' scope has: an unrevoked approval key and an
+                         │    alert route other than 'none' (§0.1): 'apns' (valid registration, notifications
+                         │    authorised, APNs healthy) or 'foreground' (open stream, heartbeat < 20 s)
                          │ 0  if session.policy = 'native_only'
                          │ 0  if tool matches never_remote list (config)
                          │ else hold_seconds (default 60, max 120)  [E1]
                          └──────────────────────────────────┤
  hold = 0 ─► respond output=null immediately ─► native prompt (record 'released: presence|policy')
- hold > 0 ─► persist request(pending, expires_at) ─► SSE event ─► APNs alert "Permission needed"
-                                                                  + Live Activity update (if running)
+ hold > 0 ─► persist request(pending, expires_at) ─► SSE event ─► alert on the route (APNs alert, or local notification)
+                                                                  + Live Activity update (remote on route 'apns'; local when the app is active)
              wait for first of:
-               a) valid decision via POST /permissions/{id}/decision  ─► respond output ─► 'decided'
+               a) valid decision via POST /permissions/{id}/decision  ─► respond output ─► 'delivered'
                b) expires_at reached                                   ─► respond null   ─► 'released: timeout'
-               c) Notification(permission_prompt) for same session     ─► respond null   ─► 'released: native_shown'
+               c) PostToolUse / PostToolUseFailure, same session,
+                  same tool_name + input_hash (native Allow)          ─► respond null   ─► 'released: native_answered'
                d) presence becomes active during hold                  ─► respond null   ─► 'released: presence'
-               e) shim socket closes (Claude killed hook / crash)      ─►                ─► 'abandoned'
+               e) shim socket closes (native Deny kills the hook; crash) ─►              ─► 'abandoned' (reason native_deny when no Stop/exit follows)
                f) SessionEnd / process lost for that session           ─►                ─► 'abandoned'
 ```
 
-Desk-presence routing is the key UX choice: when you're at the Mac, MC gets out of the way instantly (no hold), so the terminal prompt appears with no added latency. Presence = `HIDIdleTime` from `ioreg -c IOHIDSystem` polled every 5 s, plus the optional marker file `~/.mc-present` that you can toggle from a Shortcut/screen-lock listener (same pattern as Claude Code's `CLAUDE_CLIENT_PRESENCE_FILE`).
+**Head start, not first refusal (OBSERVED, §2.4 U1/U2).** The native dialog appears concurrently with the held hook; Vector cannot defer it. A native Allow does *not* kill the shim, so the only signals that the native path answered are the socket closing (native Deny) and a matching `PostToolUse`/`PostToolUseFailure` (native Allow). `Notification(permission_prompt)` arrives ~6 s late, so it is recorded as `attention.needed` and is **not** a release trigger. While the request is still `pending` the phone may show it although the owner already answered natively; a decision signed in that window is accepted, audited, and ignored by Claude Code. The UI therefore says "Delivered to Claude Code", never "Allowed", until the outcome is correlated (§7.4). · CHANGED (rev 3)
+
+Desk-presence routing is the key UX choice: when you're at the Mac, Vector gets out of the way instantly (no hold), so the terminal prompt appears with no added latency. Presence = `HIDIdleTime` from `ioreg -c IOHIDSystem` polled every 5 s, plus the optional marker file `~/.vector-present` that you can toggle from a Shortcut/screen-lock listener (same pattern as Claude Code's `CLAUDE_CLIENT_PRESENCE_FILE`).
 
 ### 7.3 Decision → hook output mapping
 
 | Phone action | Hook stdout | Signing key required |
 |---|---|---|
-| Deny | `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"Denied from Mission Control"}}}` | device key (or approval key) |
+| Deny | `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"Denied from Vector"}}}` | device key (or approval key) |
 | Deny and stop Claude | same with `"interrupt": true` | device key (or approval key) |
 | Allow once | `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}` | approval key (Face ID each time) |
 | Allow for this session | allow + `"updatedPermissions": [<the request's own permission_suggestions entry with type addRules>, destination forced to "session"]` | approval key (Face ID each time) |
@@ -437,28 +475,28 @@ Revision 1 had a 10-minute step-up window for Allow once. It is removed: with a 
 1. When the app opens a pending request it calls `GET /permissions/{id}`, which returns the request plus a single-use `challenge` (32 random bytes, base64url) that expires at `min(request.expires_at, now + 90 s)`.
 2. The app builds the statement as UTF-8 JSON (the exact bytes are what gets signed; the server parses the signed bytes, so no canonicalisation step exists):
    ```json
-   {"v":1,"typ":"mc.decision","device_id":"01JB…","key":"approval",
+   {"v":1,"typ":"vector.decision","device_id":"01JB…","key":"approval",
     "request_id":"01JA…","kind":"allow_once","input_hash":"sha256:9f2c…",
     "note_sha256":null,"challenge":"q8Zr…","issued_at":1759650000}
    ```
 3. For an Allow kind, the app signs with the approval key: `SecureEnclave.P256.Signing.PrivateKey(dataRepresentation:authenticationContext:)` loaded with an `LAContext` whose `localizedReason` names the project and command; the Secure Enclave refuses to sign unless Face ID matches the currently enrolled face (`.biometryCurrentSet` access control). For Deny, it signs with the device key (no prompt).
 4. `POST /permissions/{id}/decision` with `{"statement": base64url(bytes), "signature": base64(DER), "note": …}` plus `Authorization: Bearer` and `Idempotency-Key`.
 5. The server checks, in order, and rejects with the given code on failure: bearer token valid and belongs to `device_id` (401); device has `approve` scope (403); `key` is allowed for `kind` (422 `wrong_key`); signature verifies against that device's stored public key for that purpose (422 `bad_signature`); `typ`, `v`, `request_id`, `kind` match the URL and body (422); `challenge` exists, belongs to this device and request, unused, unexpired (410 `challenge_expired`); `issued_at` within ±120 s of server time (422 `clock`); `input_hash` equals the stored request's hash (422 `input_changed`); `note_sha256` matches the note (422). Only then does the arbiter's compare-and-set run (409 if already resolved).
-6. The challenge is marked used in the same transaction as the decision. The statement bytes and signature are stored in `permission_decisions` and can be re-verified offline with `mc audit verify`.
+6. The challenge is marked used in the same transaction as the decision. The statement bytes and signature are stored in `permission_decisions` and can be re-verified offline with `vector audit verify`.
 
 The app does not recompute `input_hash` (it never receives the raw tool input, only the minimised display form); it echoes the hash that came with the request it displayed. Binding it into the signature means a Face ID approval is tied to the exact request version shown on screen: if the stored request differs from what the app fetched, the signature fails to match and nothing is allowed.
 
-"Allow for this session" is only offered when `permission_suggestions` contains an `addRules` entry; MC rewrites only `destination` and never invents rule content. "Allow + switch to Accept Edits" is only offered when the observed mode is `default` and the request is an edit-type tool. "Allow + switch" to `auto`, `dontAsk`, `bypassPermissions` or `plan` does not exist in the API — the server rejects any mode other than `acceptEdits` with 422.
+"Allow for this session" is only offered when `permission_suggestions` contains an `addRules` entry; Vector rewrites only `destination` and never invents rule content. "Allow + switch to Accept Edits" is only offered when the observed mode is `default` and the request is an edit-type tool. "Allow + switch" to `auto`, `dontAsk`, `bypassPermissions` or `plan` does not exist in the API — the server rejects any mode other than `acceptEdits` with 422.
 
-Deny `message` text is fixed server-side (optionally with a phone-entered note ≤ 200 chars that is shown to Claude). It is user-authored text going into Claude's context, which is the only way MC ever influences the model; the UI labels it "Note to Claude".
+Deny `message` text is fixed server-side (optionally with a phone-entered note ≤ 200 chars that is shown to Claude). It is user-authored text going into Claude's context, which is the only way Vector ever influences the model; the UI labels it "Note to Claude".
 
 ### 7.4 Race and idempotency rules
 
-- Request state transitions are compare-and-set in one SQL statement: `UPDATE permission_requests SET state='decided' … WHERE id=? AND state='pending'`. Rows affected = 0 → HTTP 409 with the current state; the phone shows what actually happened.
+- Request state transitions are compare-and-set in one SQL statement: `UPDATE permission_requests SET state='delivered' … WHERE id=? AND state='pending'`. Rows affected = 0 → HTTP 409 with the current state; the phone shows what actually happened.
 - The arbiter writes the hook response only after the transition commits.
 - Every decision POST carries `Idempotency-Key`; a replay returns the original result.
 - Concurrent requests: allowed and expected (several sessions; parallel tool calls in one session). Each has its own row, own hold timer. The inbox sorts by `expires_at` ascending.
-- Correlation to outcome (U4): on `PostToolUse`/`PostToolUseFailure` in the same session with the same `tool_name` and `input_hash` within 120 s after a decided request, set `outcome = succeeded|failed`. On `PermissionDenied` after allow → impossible path, logged as anomaly.
+- Correlation to outcome (U4): on `PostToolUse`/`PostToolUseFailure` in the same session with the same `tool_name` and `input_hash` within 120 s after a delivered request, set `outcome = succeeded|failed`. Until then the request is `delivered` with `outcome NULL`; the terminology everywhere (API, UI, audit, events) is **delivered**, not allowed/denied, until correlated. If the matching `PostToolUse` arrives while the request is still `pending`, it becomes `released: native_answered` (the owner answered natively first) and a later phone decision returns 409. Interrupt and native-deny paths produce no `PostToolUse`; they end in `abandoned`/`idle` (§6.2). `PermissionDenied` after allow is an impossible path, logged as an anomaly. · CHANGED (rev 3)
 
 ### 7.5 What the phone shows
 
@@ -488,7 +526,7 @@ Risk flags are computed locally by simple rules (network commands, package insta
 
 ### 7.6 Audit
 
-Every request and every decision attempt (including rejected ones: 401, 403, 409, 410, 422) writes `audit_log` with device id, scope, IP as seen by tailscale serve (`X-Forwarded-For`), `Tailscale-User-Login` header, signing key id and purpose, the signed statement and signature (for accepted and rejected attempts alike), the verification result, request id, decision, and the exact hook output JSON. `mc audit export --since 30d` writes JSONL; `mc audit verify` re-checks every stored signature against the device public keys. The app's Audit screen (§16) shows the same records. Audit rows are never deleted by retention.
+Every request and every decision attempt (including rejected ones: 401, 403, 409, 410, 422) writes `audit_log` with device id, scope, IP as seen by tailscale serve (`X-Forwarded-For`), `Tailscale-User-Login` header, signing key id and purpose, the signed statement and signature (for accepted and rejected attempts alike), the verification result, request id, decision, and the exact hook output JSON. `vector audit export --since 30d` writes JSONL; `vector audit verify` re-checks every stored signature against the device public keys. The app's Audit screen (§16) shows the same records. Audit rows are never deleted by retention.
 
 
 ---
@@ -577,7 +615,7 @@ CREATE TABLE permission_mode_observations (
 CREATE TABLE events (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,       -- SSE cursor; monotonic
   id TEXT NOT NULL UNIQUE,
-  schema TEXT NOT NULL,                        -- 'mc.event/1'
+  schema TEXT NOT NULL,                        -- 'vector.event/1'
   type TEXT NOT NULL,
   severity TEXT NOT NULL CHECK (severity IN ('debug','info','notice','warning','critical')),
   occurred_at INTEGER NOT NULL, received_at INTEGER NOT NULL,
@@ -609,10 +647,10 @@ CREATE TABLE permission_requests (
   mode_at_request TEXT,
   suggestions TEXT CHECK (suggestions IS NULL OR json_valid(suggestions)),
   risk_flags TEXT NOT NULL DEFAULT '[]',
-  state TEXT NOT NULL CHECK (state IN ('pending','decided','released','abandoned')),
+  state TEXT NOT NULL CHECK (state IN ('pending','delivered','released','abandoned')),
   release_reason TEXT CHECK (release_reason IN
-     ('presence','policy','no_device','timeout','native_shown','daemon_restart','never_remote',
-      'shim_disconnected','session_gone','degraded')),          -- NULL while pending/decided
+     ('presence','policy','no_device','timeout','native_answered','native_deny','daemon_restart','never_remote',
+      'shim_disconnected','session_gone','degraded')),          -- NULL while pending/delivered
   hold_seconds INTEGER NOT NULL,
   requested_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, resolved_at INTEGER,
   outcome TEXT CHECK (outcome IN ('succeeded','failed','unknown'))   -- NULL until correlated
@@ -727,7 +765,7 @@ CREATE TABLE apns_registrations (
 CREATE UNIQUE INDEX apns_active ON apns_registrations(device_id, kind, token) WHERE invalidated_at IS NULL;
 
 CREATE TABLE live_activities (
-  id TEXT PRIMARY KEY,                         -- MC id; also placed in attributes so the app can match it
+  id TEXT PRIMARY KEY,                         -- Vector id; also placed in attributes so the app can match it
   device_id TEXT NOT NULL REFERENCES devices(id),
   activity_id TEXT,                            -- ActivityKit Activity.id reported by the app
   started_via TEXT NOT NULL CHECK (started_via IN ('push_to_start','app')),
@@ -775,7 +813,7 @@ Retention (configurable, defaults): `events` 30 days; `raw_hook_events` 72 h; `c
 
 ```json
 {
-  "schema": "mc.event/1",
+  "schema": "vector.event/1",
   "seq": 18234,
   "id": "01JA9Z6Q0Y6S8M3K2B1V7T4XQH",
   "type": "tool.started",
@@ -807,7 +845,8 @@ Compatibility rules: consumers ignore unknown `type`s and unknown keys in `data`
 | `tool.succeeded` | PostToolUse | debug | tool, duration_ms? |
 | `tool.failed` | PostToolUseFailure | warning | tool, error_preview (≤200, redacted) |
 | `permission.requested` | PermissionRequest | notice | request_id, tool, summary, hold_seconds |
-| `permission.decided` | arbiter | notice | request_id, kind, device |
+| `permission.delivered` | arbiter | notice | request_id, kind, device |
+| `permission.outcome` | arbiter (correlation) | info | request_id, outcome (succeeded/failed/unknown) |
 | `permission.released` | arbiter | notice | request_id, reason |
 | `permission.abandoned` | arbiter | warning | request_id, reason |
 | `permission.auto_denied` | PermissionDenied | warning | tool |
@@ -817,6 +856,7 @@ Compatibility rules: consumers ignore unknown `type`s and unknown keys in `data`
 | `turn.failed` | StopFailure | warning | error_type |
 | `subagent.started` / `subagent.completed` | SubagentStart/Stop | info | agent_id, agent_type |
 | `context.compacting` | PreCompact | debug | trigger |
+| `context.compacted` | SessionStart(source=compact) | debug | — (session unchanged) |
 | `cwd.changed` | CwdChanged | debug | cwd |
 | `git.changed` | git collector | info | branch, dirty counts, ahead/behind, operation |
 | `check.started` / `check.finished` / `check.observed` | checks | info / warning on fail | check_id, state, exit_code |
@@ -855,10 +895,10 @@ Base: `https://<mac>.<tailnet>.ts.net/api/v1`. All responses JSON. Errors: `{"er
 
 | Method | Path | Auth | Notes |
 |---|---|---|---|
-| POST | `/auth/pair` | pairing code | body `{code, device_name, model, os_version, app_version, device_key:{public_key, access_control}, approval_key:{public_key, access_control}, proofs:{device_sig, approval_sig}}`. Each proof signs `"mc-pair-v1|"+code+"|"+sha256(public keys)` with its own key (the approval proof triggers Face ID, proving the gated key works). Returns `{device_id, scopes, push_key}` — `push_key` is the 32-byte AES-GCM key for the Notification Service Extension, delivered once over TLS. |
+| POST | `/auth/pair` | pairing code | body `{code, device_name, model, os_version, app_version, device_key:{public_key, access_control}, approval_key:{public_key, access_control}, proofs:{device_sig, approval_sig}}`. Each proof signs `"vector-pair-v1|"+code+"|"+sha256(public keys)` with its own key (the approval proof triggers Face ID, proving the gated key works). Returns `{device_id, scopes, push_key}` — `push_key` is the 32-byte AES-GCM key for the Notification Service Extension, delivered once over TLS. |
 | POST | `/auth/challenge` | none | body `{device_id, purpose:"session"}` → `{challenge, expires_at}` (60 s). Rate-limited per device and IP. |
-| POST | `/auth/session` | device-key signature | body `{device_id, challenge, issued_at, signature}` where the signature is over `"mc-session-v1|"+device_id+"|"+challenge+"|"+issued_at` → `{access_token, expires_at}` (15 min). There is no refresh token: the phone re-signs a challenge when the token expires. |
-| POST | `/auth/rekey-approval` | bearer + rekey code from `mc pair --rekey-approval` | body `{code, approval_key, proof}` → revokes the old approval key, registers the new one |
+| POST | `/auth/session` | device-key signature | body `{device_id, challenge, issued_at, signature}` where the signature is over `"vector-session-v1|"+device_id+"|"+challenge+"|"+issued_at` → `{access_token, expires_at}` (15 min). There is no refresh token: the phone re-signs a challenge when the token expires. |
+| POST | `/auth/rekey-approval` | bearer + rekey code from `vector pair --rekey-approval` | body `{code, approval_key, proof}` → revokes the old approval key, registers the new one |
 | POST | `/auth/logout` | bearer | revokes the current access token |
 | GET | `/auth/me` | bearer | device, scopes, key status (`approval_key: active|revoked`), token expiry |
 
@@ -887,16 +927,16 @@ Base: `https://<mac>.<tailnet>.ts.net/api/v1`. All responses JSON. Errors: `{"er
 | POST | `/checks/{check_id}/run` | checks | none | `{}` + `Idempotency-Key` |
 | POST | `/checks/runs/{id}/cancel` | checks | none | — |
 | POST | `/admin/challenge` | admin | — | `{action, target}` → `{challenge, expires_at}` (60 s) |
-| PUT | `/projects/{id}/settings` | admin | approval key over `mc.admin` statement | `{settings, statement, signature}` — `pinned`, `pr_tracking`, `approval_policy` |
+| PUT | `/projects/{id}/settings` | admin | approval key over `vector.admin` statement | `{settings, statement, signature}` — `pinned`, `pr_tracking`, `approval_policy` |
 | PUT | `/settings/notifications` | admin | none | rules, quiet hours, lock-screen redaction, Live Activity preferences |
-| PUT | `/settings/privacy` | admin | approval key over `mc.admin` statement | prompt preview, turn preview, Live Activity label mode, retention |
+| PUT | `/settings/privacy` | admin | approval key over `vector.admin` statement | prompt preview, turn preview, Live Activity label mode, retention |
 | POST · DELETE | `/push/apns` | observe | none | `{kind: "alert" or "la_push_to_start", token, environment, topic}` |
 | POST · DELETE | `/push/live-activity` | observe | none | `{live_activity_id, activity_id, update_token, environment}`, sent when ActivityKit issues or rotates an update token |
-| PUT | `/push/capabilities` | observe | none | `{notifications_authorized, time_sensitive_allowed, activities_enabled, frequent_pushes_enabled}`; the daemon adapts (§13) |
+| PUT | `/push/capabilities` | observe | none | `{notifications_authorized, time_sensitive_allowed, activities_enabled, frequent_pushes_enabled, apns_registered, remote_activity_available, foreground_stream}`; the app reports what the signed build and device actually allow, the daemon derives the alert route (§0.1) and adapts (§13). · CHANGED (rev 3) |
 | GET | `/devices` | admin | none | — |
-| DELETE | `/devices/{id}` | admin | approval key over `mc.admin` statement | — |
+| DELETE | `/devices/{id}` | admin | approval key over `vector.admin` statement | — |
 
-`mc.admin` statements have the same shape as decision statements with `"typ":"mc.admin"`, `"action"`, `"target"` and `"params_sha256"` (hash of the request body without the statement fields), and use a challenge from `/admin/challenge`.
+`vector.admin` statements have the same shape as decision statements with `"typ":"vector.admin"`, `"action"`, `"target"` and `"params_sha256"` (hash of the request body without the statement fields), and use a challenge from `/admin/challenge`.
 
 There is no endpoint that accepts a command string, a prompt, a mode name outside `allow_accept_edits`, a file path to read, or a rule destination.
 
@@ -909,7 +949,7 @@ Last-Event-ID: 18230          (optional; or ?since=18230)
 retry: 3000
 id: 18231
 event: ev
-data: {<mc.event/1 envelope>}
+data: {<vector.event/1 envelope>}
 
 id: 18232
 event: ev
@@ -926,7 +966,7 @@ Server keeps the stream read-only: the handler has no request body parsing and n
 
 ### 10.5 Unix socket protocol (hook ↔ daemon)
 
-NDJSON frames, max 1 MiB per line, protocol version `v:1`. Frame types: `hook` (one-way), `permission_request` (expects exactly one `permission_response`), `ping`/`pong` (used by `mc doctor`). Unknown `v` → daemon logs and closes; shim treats close as "no decision".
+NDJSON frames, max 1 MiB per line, protocol version `v:1`. Frame types: `hook` (one-way), `permission_request` (expects exactly one `permission_response`), `ping`/`pong` (used by `vector doctor`). Unknown `v` → daemon logs and closes; shim treats close as "no decision".
 
 ---
 
@@ -934,7 +974,7 @@ NDJSON frames, max 1 MiB per line, protocol version `v:1`. Frame types: `hook` (
 
 ### 11.1 Threats considered
 
-T1 someone on the internet; T2 another device on the tailnet (shared node, compromised laptop); T3 a stolen or borrowed iPhone (locked or unlocked); T4 another local process on the Mac; T5 a malicious repo (prompt injection makes Claude request dangerous tools); T6 Mission Control bugs (fail-open); T7 Apple/Tailscale/Anthropic infrastructure seeing content; T8 a cloned or tampered client replaying captured requests.
+T1 someone on the internet; T2 another device on the tailnet (shared node, compromised laptop); T3 a stolen or borrowed iPhone (locked or unlocked); T4 another local process on the Mac; T5 a malicious repo (prompt injection makes Claude request dangerous tools); T6 Vector bugs (fail-open); T7 Apple/Tailscale/Anthropic infrastructure seeing content; T8 a cloned or tampered client replaying captured requests.
 
 ### 11.2 Controls
 
@@ -942,31 +982,31 @@ T1 someone on the internet; T2 another device on the tailnet (shared node, compr
 |---|---|---|
 | Reachability | Daemon listens on 127.0.0.1:7317 only. Exposure only through `tailscale serve` HTTPS on the tailnet. Funnel off (doctor-enforced). Tailscale ACL: only the owner's user may reach the Mac on 443. The only outbound connection the daemon opens is to APNs. | T1, T2 |
 | Owner identity | Middleware requires `Tailscale-User-Login` header equal to configured `owner_login` for any request arriving via tailscale serve. Requests from loopback without the header are rejected (dev mode excepted, §18.2). | T2 |
-| Device identity | Pairing requires a 10-character, 5-minute, single-use code shown only on the Mac (`mc pair`), scanned from a QR code. The phone generates two Secure Enclave P-256 keys and proves possession of both at pairing. Private keys never leave the Secure Enclave; the Keychain stores only the SE-encrypted `dataRepresentation`, usable on that phone's Secure Enclave alone. Device key: access control `.privateKeyUsage`, Keychain accessibility `AfterFirstUnlockThisDeviceOnly` (so the notification action can use it while the phone is locked-but-unlocked-since-boot). Approval key: `.privateKeyUsage + .biometryCurrentSet`, accessibility `WhenPasscodeSetThisDeviceOnly`. | T2, T3, T8 |
+| Device identity | Pairing requires a 10-character, 5-minute, single-use code shown only on the Mac (`vector pair`), scanned from a QR code. The phone generates two Secure Enclave P-256 keys and proves possession of both at pairing. Private keys never leave the Secure Enclave; the Keychain stores only the SE-encrypted `dataRepresentation`, usable on that phone's Secure Enclave alone. Device key: access control `.privateKeyUsage`, Keychain accessibility `AfterFirstUnlockThisDeviceOnly` (so the notification action can use it while the phone is locked-but-unlocked-since-boot). Approval key: `.privateKeyUsage + .biometryCurrentSet`, accessibility `WhenPasscodeSetThisDeviceOnly`. | T2, T3, T8 |
 | Sessions | Short-lived bearer tokens (15 min) minted only by signing a single-use server challenge with the device key. No long-lived bearer secret exists on the phone; tokens live in memory. Token hash stored server-side; revocable. | T3, T8 |
-| Scopes | `observe`, `approve`, `checks`, `admin`. Phone gets all four by default; `mc pair --scopes observe` for a read-only device. Enforced per route, unit-tested route table. | T2, T3 |
+| Scopes | `observe`, `approve`, `checks`, `admin`. Phone gets all four by default; `vector pair --scopes observe` for a read-only device. Enforced per route, unit-tested route table. | T2, T3 |
 | Approval proof | Every Allow and every admin change requires an ECDSA signature by the approval key over a statement binding device, request, decision kind, input hash, a single-use challenge and a timestamp (§7.3.1). The Secure Enclave only produces it after Face ID matches the currently enrolled face; adding a new face or fingerprint invalidates the key (`.biometryCurrentSet`), so a borrowed phone with a newly enrolled face cannot approve. The server never accepts a client-reported biometric result. Deny requires a device-key signature only. | T3, T8 |
 | Replay | Challenges are single-use, purpose-bound, target-bound and expire in ≤ 90 s; `issued_at` must be within ±120 s; idempotency keys return the original result rather than re-executing. | T8 |
 | Structural separation | Read path (GET + SSE) has no mutating code; decisions only via a single POST handler that talks to the arbiter; arbiter accepts decisions only from that handler after signature verification. The hook socket accepts frames only from same-UID processes (`getpeereid` check). | T4, T6 |
 | Fail-safe | Every error path returns "no decision" to Claude Code. Shim never prints partial JSON. Fuzzed. | T6 |
 | Remote approval guardrails | `never_remote` tool patterns in config (you add e.g. `Bash(git push *)`); per-project `native_only`; no bulk approve; no Allow from notifications or the Live Activity; no rule persistence beyond session; mode switch limited to acceptEdits. | T5 |
-| Data minimisation | No transcript reads; tool inputs minimised; secrets redacted. APNs alert content is AES-256-GCM encrypted with a per-device key and decrypted by the Notification Service Extension; Apple sees only "Mission Control" and ciphertext. Live Activity content is limited to counts, status codes, timestamps and a chosen project label (§13.3). Optional lock-screen redaction reduces alert bodies to the project label. | T7 |
-| At rest (Mac) | SQLite in `~/Library/Application Support/MissionControl` (0700). FileVault is the at-rest control; MC does not add its own DB encryption (stored data is already minimised). APNs `.p8` signing key and every device's push key live in the macOS Keychain, never in the DB or config. | T4 |
+| Data minimisation | No transcript reads; tool inputs minimised; secrets redacted. APNs alert content is AES-256-GCM encrypted with a per-device key and decrypted by the Notification Service Extension; Apple sees only "Vector" and ciphertext. Live Activity content is limited to counts, status codes, timestamps and a chosen project label (§13.3). Optional lock-screen redaction reduces alert bodies to the project label. | T7 |
+| At rest (Mac) | SQLite in `~/Library/Application Support/Vector` (0700). FileVault is the at-rest control; Vector does not add its own DB encryption (stored data is already minimised). APNs `.p8` signing key and every device's push key live in the macOS Keychain, never in the DB or config. | T4 |
 | At rest (iPhone) | App Group container files written with `NSFileProtectionCompleteUntilFirstUserAuthentication`; contains only the last snapshot (same minimised data the API returns). Keychain items are `ThisDeviceOnly` and excluded from backups. | T3 |
 | Hardening | launchd agent runs as the user, no root. `ProcessType=Background`. HTTP server timeouts (read header 5 s, idle 120 s), body limit 64 KiB, per-device rate limit (60 req/min, 10 decisions/min, 10 challenges/min). `govulncheck` in CI. | T6 |
-| Revocation | `mc devices revoke <id>` or Settings → Devices (signed admin action) revokes keys, access tokens, APNs registrations and ends the device's Live Activity immediately. `mc lockdown` revokes everything and sets all projects `native_only`. Biometry change → approval key unusable on the phone → `mc pair --rekey-approval`. | T3 |
+| Revocation | `vector devices revoke <id>` or Settings → Devices (signed admin action) revokes keys, access tokens, APNs registrations and ends the device's Live Activity immediately. `vector lockdown` revokes everything and sets all projects `native_only`. Biometry change → approval key unusable on the phone → `vector pair --rekey-approval`. | T3 |
 
-T4 note: a local process running as you can already run `claude` itself, read your repos and edit `~/.claude/settings.json`, so MC does not try to defend against same-user local code beyond not making things easier (no unauthenticated loopback API; socket is same-UID and accepts only hook frames, which can only request decisions, never make them).
+T4 note: a local process running as you can already run `claude` itself, read your repos and edit `~/.claude/settings.json`, so Vector does not try to defend against same-user local code beyond not making things easier (no unauthenticated loopback API; socket is same-UID and accepts only hook frames, which can only request decisions, never make them).
 
 App Attest (DCAppAttestService) was considered and rejected: it proves a genuine app binary to a server at scale, but here the pairing code (shown only on the Mac) plus Secure Enclave keys already bind exactly one physical phone, and adding Apple attestation-chain verification to the daemon is complexity without a threat it uniquely removes.
 
 ### 11.3 Security checklist (release gate)
 
-- [ ] `lsof -iTCP -sTCP:LISTEN -P | grep mc` shows only `127.0.0.1:7317`.
-- [ ] `tailscale serve status --json` shows no Funnel; `mc doctor` fails otherwise.
+- [ ] `lsof -iTCP -sTCP:LISTEN -P | grep vector` shows only `127.0.0.1:7317`.
+- [ ] `tailscale serve status --json` shows no Funnel; `vector doctor` fails otherwise.
 - [ ] Every route in the router table has an explicit scope; test fails on unscoped route.
 - [ ] Decision endpoint rejects: no token (401), observe-only (403), allow signed with device key (422 `wrong_key`), bad signature (422), reused or expired challenge (410), challenge for another request or device (422), `input_hash` mismatch (422 `input_changed`), skewed `issued_at` (422), replayed idempotency key with different body (422), decided request (409).
-- [ ] A signature from a revoked key is rejected; `mc audit verify` still verifies historical decisions made before revocation.
+- [ ] A signature from a revoked key is rejected; `vector audit verify` still verifies historical decisions made before revocation.
 - [ ] Shim: fuzzed stdin (random bytes, huge JSON, slow socket, daemon killed mid-hold) never prints anything other than one valid decision object or nothing; never exits non-zero.
 - [ ] Redaction tests over a corpus of secret formats in commands, URLs and error text, applied to events, permission summaries, raw frames, check output tails, push plaintext before encryption.
 - [ ] APNs alert payloads on the wire contain no plaintext beyond the placeholder title (test inspects the bytes handed to the HTTP client).
@@ -990,7 +1030,7 @@ App Attest (DCAppAttestService) was considered and rejected: it proves a genuine
 
 ### 12.2 Checks
 
-Config (Mac only — `~/Library/Application Support/MissionControl/config.toml`):
+Config (Mac only — `~/Library/Application Support/Vector/config.toml`):
 
 ```toml
 [[project]]
@@ -1013,20 +1053,20 @@ pr_tracking = true
 
 - Runs via `exec` with the project dir as cwd, the user's login environment captured once at daemon start (`/bin/zsh -lc env`, stored in memory), stdin closed, stdout+stderr merged into a ring buffer (8 KiB tail kept, redacted), process group killed on timeout/cancel.
 - Concurrency: one run per project at a time; queue depth 1 per check (a second trigger while queued is a no-op returning the queued run).
-- Phone can trigger only `check_id`s that exist in config and have `remote_trigger = true`. Config reload is CLI-only (`mc checks reload`) — the phone cannot edit argv.
-- Passive observation: when `tool.started` for Bash matches any configured check's argv prefix in that project, MC records a `check_runs` row with `trigger='observed_claude'`, state `observed`, and finishes it with `tool.succeeded`/`tool.failed` (meaning of failure per E8). These are shown as "Claude ran tests · ok/failed (unverified exit code)" and never override a real run's status.
+- Phone can trigger only `check_id`s that exist in config and have `remote_trigger = true`. Config reload is CLI-only (`vector checks reload`) — the phone cannot edit argv.
+- Passive observation: when `tool.started` for Bash matches any configured check's argv prefix in that project, Vector records a `check_runs` row with `trigger='observed_claude'`, state `observed`, and finishes it with `tool.succeeded`/`tool.failed` (meaning of failure per E8). These are shown as "Claude ran tests · ok/failed (unverified exit code)" and never override a real run's status.
 - Notifications: push on `failed` / `timed_out` for phone- or schedule-triggered runs; observed runs don't push.
 
 ---
 
 ## 13. Notifications, Live Activity and widgets · CHANGED (native iOS: whole section rewritten)
 
-Web Push and VAPID are removed. All remote delivery uses APNs, sent directly from the daemon.
+Web Push and VAPID are removed. **Remote delivery uses APNs sent directly from the daemon and exists only for devices on alert route `apns` (§0.1). On the free Personal Team nothing in §13.1–§13.4 or the NSE runs on a device; it is built and tested against `fakeapns` and activates when a device reports the route. For route `foreground`, §13.7 applies.** · CHANGED (rev 3)
 
 ### 13.1 APNs transport (daemon, `internal/apns`)
 
 - Token-based authentication (VERIFIED requirements): ES256 JWT with header `{alg: ES256, kid: <Key ID>}` and claims `{iss: <Team ID>, iat}`; refreshed every 40 minutes (Apple requires refreshing no more than once per 20 minutes and no less than once per 60 minutes; a token older than one hour is rejected with `403 ExpiredProviderToken`).
-- Signing key: the `.p8` file is imported once with `mc apns import --env production|sandbox AuthKey_XXXX.p8` into the macOS Keychain and the file is deleted. Environment-specific keys are used (Apple recommends separate Sandbox and Production keys).
+- Signing key: the `.p8` file is imported once with `vector apns import --env production|sandbox AuthKey_XXXX.p8` into the macOS Keychain and the file is deleted. Environment-specific keys are used (Apple recommends separate Sandbox and Production keys).
 - Endpoints: `https://api.push.apple.com` (production, TestFlight builds) and `https://api.sandbox.push.apple.com` (Xcode development builds). The environment is stored per registration; the daemon keeps one HTTP/2 connection per environment (Go `net/http` negotiates HTTP/2 over TLS).
 - Request headers: `authorization: bearer <jwt>`, `apns-push-type` (`alert` or `liveactivity`), `apns-topic` (bundle ID, or `<bundle ID>.push-type.liveactivity`), `apns-priority` (10 or 5), `apns-expiration`, `apns-collapse-id` where used.
 - Response handling: 200 → record `apns-id`; 400 `BadDeviceToken` / 410 `Unregistered` → invalidate the registration; 403 `ExpiredProviderToken` → regenerate JWT and retry once; 403 `InvalidProviderToken` → mark APNs unhealthy (key revoked or wrong IDs), surface in Health; 413 → resend with reduced body; 429 `TooManyRequests` → exponential backoff per token; 5xx/network → retry at 1 s, 5 s, 30 s.
@@ -1048,18 +1088,18 @@ Payload on the wire (Apple sees only this):
 ```json
 {
   "aps": {
-    "alert": { "title": "Mission Control", "body": "New update" },
+    "alert": { "title": "Vector", "body": "New update" },
     "mutable-content": 1,
     "category": "PERMISSION",
     "thread-id": "01JA9Y…",
     "interruption-level": "time-sensitive",
     "badge": 2
   },
-  "mc": { "v": 1, "n": "<base64 nonce>", "c": "<base64 AES-256-GCM ciphertext>" }
+  "vector": { "v": 1, "n": "<base64 nonce>", "c": "<base64 AES-256-GCM ciphertext>" }
 }
 ```
 
-The ciphertext decrypts (with the per-device push key, AAD = `"mc-push-v1|"+device_id`) to `{"k":"permission_needed","t":"Permission needed · MIL","b":"Bash: npm install zod","u":"mc://permissions/01JA…","rid":"01JA…","counts":{"working":1,"awaiting":1}}`.
+The ciphertext decrypts (with the per-device push key, AAD = `"vector-push-v1|"+device_id`) to `{"k":"permission_needed","t":"Permission needed · MIL","b":"Bash: npm install zod","u":"vector://permissions/01JA…","rid":"01JA…","counts":{"working":1,"awaiting":1}}`.
 
 The Notification Service Extension runs because the payload has `mutable-content: 1` and an alert (VERIFIED conditions), reads the push key from the shared Keychain group, replaces title and body, writes `counts` into the App Group snapshot and asks WidgetKit to reload timelines. It has about 30 seconds; on failure or timeout the placeholder is shown (VERIFIED behaviour) — content never leaks in plaintext. With lock-screen redaction on, the encrypted body itself is reduced to the project label.
 
@@ -1070,14 +1110,14 @@ Categories and actions registered by the app:
 
 Badge: number of pending permission requests plus sessions in `needs_input`; sent on every alert and recomputed by the app on foreground.
 
-Time Sensitive interruption level requires the Time Sensitive Notifications capability on the app (entitlement added in Xcode). Critical Alerts are not used (they need a special Apple entitlement and are not justified).
+Time Sensitive interruption level requires the Time Sensitive Notifications capability (route `apns`, paid program only). On the free team alerts use `.active`, the app reports `time_sensitive_allowed=false`, and no Focus-bypass is promised. Critical Alerts are not used.
 
 ### 13.3 Live Activity (ActivityKit remote updates)
 
-One aggregate Live Activity per phone, `MissionControlActivity`.
+One aggregate Live Activity per phone, `VectorActivity`.
 
 ```swift
-struct MissionControlAttributes: ActivityAttributes {
+struct VectorAttributes: ActivityAttributes {
     let mcActivityID: String        // live_activities.id
     let macName: String             // e.g. "MacBook" (configurable label)
     struct ContentState: Codable, Hashable {
@@ -1119,21 +1159,30 @@ iPhone 12 has no Dynamic Island; the Lock Screen presentation (and the banner fo
 
 ### 13.4 Widgets (WidgetKit)
 
-- **Lock Screen accessory widgets**: `accessoryRectangular` ("2 waiting · 1 working · 14:02") and `accessoryInline` ("MC: 2 waiting").
+- **Lock Screen accessory widgets**: `accessoryRectangular` ("2 waiting · 1 working · 14:02") and `accessoryInline` ("Vector: 2 waiting").
 - **Home Screen**: one `systemSmall` widget with the same counts and the most urgent project label.
 - Data source: `snapshot.json` in the App Group container, written by the app (on every SSE batch while foreground), by the NSE (counts from each decrypted alert), and by a `BGAppRefreshTask` that fetches `/snapshot` opportunistically. Widgets never fetch from the network themselves.
 - Every widget shows the snapshot time. If the snapshot is older than 30 minutes it shows "as of 13:10" in the secondary colour rather than pretending to be live.
-- Tap → app deep link (`mc://inbox` or `mc://sessions`).
+- Tap → app deep link (`vector://inbox` or `vector://sessions`).
 
 ### 13.5 Interaction with Remote Control's own pushes
 
-RC's "Push when actions required" will also fire when the native dialog appears. Because MC holds first and only releases to native on timeout/presence, you get MC's alert first and RC's push only if you didn't answer MC. Recommended setup (docs/setup.md): keep RC's "actions required" push on as the backstop.
+RC's "Push when actions required" will also fire when the native dialog appears. Because Vector holds first and only releases to native on timeout/presence, you get Vector's alert first and RC's push only if you didn't answer Vector. Recommended setup (docs/setup.md): keep RC's "actions required" push on as the backstop.
 
 ### 13.6 "Mac unreachable"
 
 Not an alert push: a sleeping or offline Mac can't send one, and no third machine watches it. Two signals instead: the Live Activity goes stale on the Lock Screen within 6 minutes of the last update (§13.3), and the app shows a red banner when the stream has had no heartbeat for 45 s or `/health` fails, with the last-seen time.
 
 ---
+
+### 13.7 Free-team behaviour: route `foreground` · CHANGED (rev 3)
+
+- The app holds the SSE stream only while active (§16.6). While active it turns `permission.requested`, `turn.failed`, `session.process_lost`, `check.finished` (failed) and `daemon.crash_recovered` events into **local notifications** with the same categories and actions as §13.2 (`PERMISSION`: Deny `.destructive` + `.authenticationRequired`, Review `.foreground`; OBSERVED to work as local notifications; background Deny signs in ~25 ms). Interruption level is `.active`.
+- Local notification text is rendered on the phone from the event, so no payload encryption or NSE is involved.
+- **Live Activity**: the app starts a local activity when it becomes active and sessions are live, and updates it from the stream (coalesced to at most one update per 5 s locally; no push budget applies). While the app is suspended the activity cannot be updated; its `stale-date` (now + 6 min on every update) turns it into "Mac not reporting since hh:mm", which on this route also means "app not receiving". Content rules (§13.3) are unchanged.
+- **Widgets**: App Group snapshot written by the active app and opportunistically by `BGAppRefreshTask`; the 30-minute "as of" rule applies.
+- **Closed app:** no Vector alert. Remote Control's own push ("Push when actions required") is the alert; `docs/setup.md` and Settings → Connection say so.
+- Permission holds on this route exist only while the stream is open: backgrounding ends the route (heartbeat > 20 s), so new requests get hold 0 and in-flight holds end by the normal timeout.
 
 ## 14. Connection health · CHANGED (native iOS: push block)
 
@@ -1146,9 +1195,10 @@ Not an alert push: a sleeping or offline Mac can't send one, and no third machin
   "tailscale": {"serve":"ok","funnel":false,"magicdns":"mbp.tail1234.ts.net"},
   "claude": {"version":"2.1.29x","hooks_installed":true,"hooks_missing":[],"parse_errors_24h":0,"unknown_events_24h":0},
   "sessions": {"live":3,"working":1,"awaiting_permission":1,"lost":0},
-  "push": {"apns": {"production":"ok","sandbox":"not_configured","jwt_age_s":1210},
-           "alert_registrations":1,"last_success_at":"…","failures_24h":0,
-           "live_activity":{"state":"active","started_via":"push_to_start","last_update_at":"…","rotate_at":"…"}}
+  "push": {"routes": {"apns": 0, "foreground": 1, "none": 0},
+           "apns": {"production":"not_configured","sandbox":"not_configured","jwt_age_s":null},
+           "alert_registrations":0,"last_success_at":null,"failures_24h":0,
+           "live_activity":{"state":"local_active","started_via":"app","last_update_at":"…","rotate_at":null}}
 }
 ```
 
@@ -1161,29 +1211,30 @@ Client-side connection states: `live` (stream open, hb < 20 s), `reconnecting` (
 
 | Failure | Detection | Immediate behaviour | Recovery | What the phone shows | Persisted |
 |---|---|---|---|---|---|
-| Mac sleeps | Phone: no hb 45 s; Live Activity passes its stale date. Daemon: wall/mono clock gap on wake | Claude, RC and MC all pause. Pending holds expire on wake → released to native (shim deadline uses monotonic time, so it may fire late; fine) | On wake: liveness sweep, `daemon.wake_detected`, git refresh, Live Activity update | Lock Screen: "Mac not reporting since …" (stale Live Activity). App: banner, then after wake a feed entry "Mac was asleep 42 min" | wake event |
+| Mac sleeps | Phone: no hb 45 s; Live Activity passes its stale date. Daemon: wall/mono clock gap on wake | Claude, RC and Vector all pause. Pending holds expire on wake → released to native (shim deadline uses monotonic time, so it may fire late; fine) | On wake: liveness sweep, `daemon.wake_detected`, git refresh, Live Activity update | Lock Screen: "Mac not reporting since …" (stale Live Activity). App: banner, then after wake a feed entry "Mac was asleep 42 min" | wake event |
 | Mac loses internet † | Phone: no hb; daemon: APNs connection errors | Local Claude keeps working; hooks keep ingesting; APNs sends queue with retry | Retries; failed notifications marked; RC interactive sessions reconnect themselves | Stale Live Activity; app banner | notification failures |
 | iPhone disconnects / offline | Daemon: SSE closed; APNs accepts but device unreachable | Holds expire → native prompt (+ RC push) | On reconnect: `Last-Event-ID` resume or `reset` → snapshot | Inbox shows released items as "Answered in terminal / timed out" | all |
-| Tailscale down (either side) | App: request fails with network error; `mc doctor` on Mac | Same as offline. APNs alerts still arrive (they don't use the tailnet), but any action needs the tailnet | Tailscale reconnects; nothing MC-specific | "Can't reach your Mac over Tailscale — open the Tailscale app" with a button that opens it | — |
-| Phone locked during a hold † | — | Alert arrives on Lock Screen; Deny action requires unlock (`.authenticationRequired`); Review opens the app after unlock | — | Normal alert | — |
+| Tailscale down (either side) | App: request fails with network error; `vector doctor` on Mac | Same as offline. APNs alerts still arrive (they don't use the tailnet), but any action needs the tailnet | Tailscale reconnects; nothing Vector-specific | "Can't reach your Mac over Tailscale — open the Tailscale app" with a button that opens it | — |
+| Phone locked during a hold † | — | Alert arrives on Lock Screen; Deny action requires unlock (`.authenticationRequired`); Review opens the app after unlock | — | Normal alert | —; on route `foreground` the phone can only be reached while the app is open, so a locked/closed phone means no hold (§13.7) |
 | Claude Code crashes | PID liveness (≤ 10 s) | Session → `lost`; pending holds for it abandoned (shim already gone) | If you resume, new events re-bind | "Session lost" alert if it was working | session events |
 | Claude session exits normally | SessionEnd | `ended(reason)` | — | Moves to "Ended today" | yes |
-| Daemon crashes | launchd restarts (KeepAlive, ThrottleInterval 5); next start sees no clean_shutdown | Shims: socket refused → spool (events) or no decision (permissions) | Spool replay, liveness sweep, pending → released(daemon_restart), crash alert, Live Activity update | Brief "reconnecting", then normal; feed shows "Mission Control restarted" | daemon_runs, spool replayed |
+| Daemon crashes | launchd restarts (KeepAlive, ThrottleInterval 5); next start sees no clean_shutdown | Shims: socket refused → spool (events) or no decision (permissions) | Spool replay, liveness sweep, pending → released(daemon_restart), crash alert, Live Activity update | Brief "reconnecting", then normal; feed shows "Vector restarted" | daemon_runs, spool replayed |
 | Phone goes offline mid-decision | URLSession error | Request stays pending until expiry | App retries the same `Idempotency-Key` and the same signed statement while the challenge is valid; after expiry it fetches a new challenge, which needs a new signature (new Face ID for Allow) | "Couldn't send — retrying" then the true final state | decision or release |
 | Permission request times out | arbiter timer | Released to native | `permission_resolved` alert replaces the original | "Timed out — answer in Claude app" + deep link | release_reason=timeout |
 | Multiple permission requests | — | Independent holds, independent alerts (distinct collapse IDs) | — | Inbox list, oldest-expiring first, tab badge and app icon badge | each row |
 | SSE drops | client stream error | Exponential reconnect while foreground | `Last-Event-ID` | Small "reconnecting" pill, data stays visible | — |
-| Database unavailable (locked, disk full, corrupt) | write error / `PRAGMA quick_check` hourly | Arbiter switches to **degraded mode**: permission requests get hold 0 (native); events go to spool; API returns 503 for writes, reads serve last in-memory snapshot | Disk-full: alert + retry every 30 s. Corrupt: rename DB to `.corrupt-<ts>`, start fresh, keep audit export of the old file when readable | "Mission Control degraded: storage error" banner | spool |
-| Claude Code changes hook schema | adapter: `hook.parse_error`, `unknown_fields`, `claude.unknown_event`; `mc doctor` compares `claude --version` to tested range | Unknown/broken events still stored raw (72 h); required-field failure for PermissionRequest → no decision (native) | Ship a new adapter; raw frames allow replay through it | Health card "Claude Code 2.x.y not yet verified — 12 parse errors" | raw frames |
-| Hook not installed / removed by another tool | doctor + "no events from a running claude process" heuristic | — | `mc install` re-merges | Health warning | — |
-| APNs token invalid (400/410) † | APNs response | Registration invalidated | App re-registers on next launch (`registerForRemoteNotifications` always on launch) | Settings → Notifications shows "Re-registering…" | registration row |
-| APNs key revoked or wrong IDs (403 InvalidProviderToken) † | APNs response | All alerts and Live Activity updates stop; hold still applies only if an alert was delivered — the arbiter treats "no deliverable alert route" as hold 0 | `mc apns import` with a new key; `mc doctor` explains | Health: "APNs: key rejected" | health state |
-| Notifications disabled or Time Sensitive off on the phone † | App reports via `/push/capabilities` | If alerts aren't authorised, hold is 0 (native prompt immediately) — MC never holds a request the owner can't be told about | Owner re-enables in iOS Settings | Settings shows exactly which permission is missing, with a button to iOS Settings | capabilities |
-| Live Activities disabled or dismissed † | `/push/capabilities`; `.dismissed` state | No push-to-start until re-enabled / next away episode | — | Settings shows status | live_activities row |
-| Live Activity throttled (429) † | APNs response | Coalescing interval doubles up to 10 min | Resets after 1 h without 429 | Live Activity updates less often; still accurate when it updates | — |
-| Biometry changed (new face/fingerprint enrolled) † | Secure Enclave refuses the approval key; app reports `approval_key: unusable` | Allow buttons disabled; Deny still works with the device key | `mc pair --rekey-approval` on the Mac, scan in app | "Approvals are off because Face ID changed. Re-enable at your Mac." | device_keys revoked_reason=biometry_changed |
-| Phone replaced / restored from backup † | Keychain items are `ThisDeviceOnly`, so keys are absent | App starts unpaired | `mc devices revoke` old device, `mc pair` new | Pairing screen | — |
-| TestFlight build or development profile expires † | App won't launch | No client | Install a fresh build (§18.5); daemon and data unaffected | — | — |
+| Database unavailable (locked, disk full, corrupt) | write error / `PRAGMA quick_check` hourly | Arbiter switches to **degraded mode**: permission requests get hold 0 (native); events go to spool; API returns 503 for writes, reads serve last in-memory snapshot | Disk-full: alert + retry every 30 s. Corrupt: rename DB to `.corrupt-<ts>`, start fresh, keep audit export of the old file when readable | "Vector degraded: storage error" banner | spool |
+| Claude Code changes hook schema | adapter: `hook.parse_error`, `unknown_fields`, `claude.unknown_event`; `vector doctor` compares `claude --version` to tested range | Unknown/broken events still stored raw (72 h); required-field failure for PermissionRequest → no decision (native) | Ship a new adapter; raw frames allow replay through it | Health card "Claude Code 2.x.y not yet verified — 12 parse errors" | raw frames |
+| Hook not installed / removed by another tool | doctor + "no events from a running claude process" heuristic | — | `vector install` re-merges | Health warning | — |
+| APNs token invalid (400/410) † | APNs response | Registration invalidated | App re-registers on next launch (`registerForRemoteNotifications` always on launch) | Settings → Notifications shows "Re-registering…" | registration row; route `apns` only |
+| APNs key revoked or wrong IDs (403 InvalidProviderToken) † | APNs response | All alerts and Live Activity updates stop; hold still applies only if an alert was delivered — the arbiter treats "no deliverable alert route" as hold 0 | `vector apns import` with a new key; `vector doctor` explains | Health: "APNs: key rejected" | health state; route `apns` only |
+| App backgrounded or suspended on route `foreground` · CHANGED (rev 3) | Stream heartbeat stops (> 20 s) | Route becomes `none`: new permission requests get hold 0; in-flight holds expire normally; local Live Activity goes stale | App returns to foreground: reconnect with `Last-Event-ID`, route returns | Stale Live Activity; Remote Control push is the alert | — |
+| Notifications disabled or Time Sensitive off on the phone † | App reports via `/push/capabilities` | If alerts aren't authorised, hold is 0 (native prompt immediately) — Vector never holds a request the owner can't be told about | Owner re-enables in iOS Settings | Settings shows exactly which permission is missing, with a button to iOS Settings | capabilities; Time Sensitive is unavailable on the free team and is not an error there |
+| Live Activities disabled or dismissed † | `/push/capabilities`; `.dismissed` state | No push-to-start until re-enabled / next away episode | — | Settings shows status | live_activities row; on the free team the app restarts a local activity when it becomes active again, unless the user dismissed it this away episode |
+| Live Activity throttled (429) † | APNs response | Coalescing interval doubles up to 10 min | Resets after 1 h without 429 | Live Activity updates less often; still accurate when it updates | —; route `apns` only |
+| Biometry changed (new face/fingerprint enrolled) † | Secure Enclave refuses the approval key; app reports `approval_key: unusable` | Allow buttons disabled; Deny still works with the device key | `vector pair --rekey-approval` on the Mac, scan in app | "Approvals are off because Face ID changed. Re-enable at your Mac." | device_keys revoked_reason=biometry_changed |
+| Phone replaced / restored from backup † | Keychain items are `ThisDeviceOnly`, so keys are absent | App starts unpaired | `vector devices revoke` old device, `vector pair` new | Pairing screen | — |
+| Development profile expires (every 7 days on the free team) † | App won't launch | No client | Re-sign and reinstall (`make ios-dev`, §18.5); daemon and data unaffected. Settings → Connection and `vector doctor` show the profile expiry date and warn 24 h ahead. | Pairing and keys survive a reinstall with the same bundle id only if the Keychain items are preserved; otherwise re-pair | — |
 | Clock skew phone vs Mac | `issued_at` check (±120 s) | Signed requests rejected with `clock` | App shows "Phone clock is off by N s" | server always uses its own clock for display | audit |
 
 ---
@@ -1194,14 +1245,14 @@ Client-side connection states: `live` (stream open, hb < 20 s), `reconnecting` (
 
 | Target | Purpose | Key frameworks |
 |---|---|---|
-| `MissionControl` (app) | All screens, pairing, signing, SSE, APNs registration, notification action handling, BG refresh | SwiftUI, Observation, CryptoKit, LocalAuthentication, UserNotifications, ActivityKit, BackgroundTasks, AVFoundation (QR) |
-| `MissionControlWidgets` (widget extension) | Live Activity (`ActivityConfiguration`), Lock Screen and Home Screen widgets | WidgetKit, ActivityKit, SwiftUI |
-| `MissionControlNotificationService` (NSE) | Decrypt alert payloads, update App Group snapshot counts, reload widget timelines | UserNotifications, CryptoKit, WidgetKit |
-| `MCKit` (local Swift package) | Models (mirror of API types), API client, SSE parser, statement builder, key store, push-payload crypto, App Group snapshot store, `MissionControlAttributes` | Foundation, CryptoKit, Security |
+| `Vector` (app) | All screens, pairing, signing, SSE, APNs registration, notification action handling, BG refresh | SwiftUI, Observation, CryptoKit, LocalAuthentication, UserNotifications, ActivityKit, BackgroundTasks, AVFoundation (QR) |
+| `VectorWidgets` (widget extension) | Live Activity (`ActivityConfiguration`), Lock Screen and Home Screen widgets | WidgetKit, ActivityKit, SwiftUI |
+| `VectorNotificationService` (NSE) | Decrypt alert payloads, update App Group snapshot counts, reload widget timelines | UserNotifications, CryptoKit, WidgetKit |
+| `VectorKit` (local Swift package) | Models (mirror of API types), API client, SSE parser, statement builder, key store, push-payload crypto, App Group snapshot store, `VectorAttributes` | Foundation, CryptoKit, Security |
 
-Shared: App Group `group.<bundle prefix>.missioncontrol` (snapshot file), Keychain access group `<team>.<bundle prefix>.missioncontrol` (device key blob, push key; the approval key blob is app-only). Swift 6 strict concurrency. Deployment target iOS 18.0. No third-party packages.
+Shared: App Group `group.<bundle prefix>.vector` (snapshot file), Keychain access group `<team>.<bundle prefix>.vector` (device key blob, push key; the approval key blob is app-only). Swift 6 strict concurrency. Deployment target iOS 18.0. No third-party packages.
 
-Entitlements / capabilities: Push Notifications, Time Sensitive Notifications, App Groups, Keychain Sharing, Background Modes (remote notifications, background fetch). `Info.plist`: `NSSupportsLiveActivities = YES`, `NSSupportsLiveActivitiesFrequentUpdates = YES`, `NSFaceIDUsageDescription`, `NSCameraUsageDescription` (QR pairing), `BGTaskSchedulerPermittedIdentifiers`.
+Entitlements / capabilities (free Personal Team baseline, all OBSERVED to sign and run): App Groups, Keychain Sharing (wildcard group `<team>.*`). Added only when the build is signed by a paid team (capability detection, §0.1): Push Notifications, Time Sensitive Notifications, Background Modes (remote notifications). `Info.plist`: `NSSupportsLiveActivities = YES`, `NSSupportsLiveActivitiesFrequentUpdates = YES`, `NSFaceIDUsageDescription`, `NSCameraUsageDescription` (QR pairing), `BGTaskSchedulerPermittedIdentifiers`, `UIBackgroundModes = fetch`. · CHANGED (rev 3)
 
 ### 16.2 Constraints that shape the UI (iPhone 12)
 
@@ -1224,7 +1275,7 @@ Settings   SettingsView → DevicesView · KeysView · NotificationsSettingsView
 Modal      PairingView (scanner) · RekeyApprovalView · ConnectionBanner (overlay)
 ```
 
-Deep links (`mc://`): `mc://inbox`, `mc://permissions/<id>`, `mc://sessions/<id>`, `mc://projects/<id>`, `mc://settings/notifications`. Remote Control links open `https://claude.ai/code/<bridge id>` with `openURL`, which iOS routes to the Claude app as a universal link if it claims that URL (INFERRED; E7).
+Deep links (`vector://`): `vector://inbox`, `vector://permissions/<id>`, `vector://sessions/<id>`, `vector://projects/<id>`, `vector://settings/notifications`. Remote Control links open `https://claude.ai/code/<bridge id>` with `openURL`, which iOS routes to the Claude app as a universal link if it claims that URL (INFERRED; E7).
 
 ### 16.4 Screens
 
@@ -1254,8 +1305,8 @@ Swipe action: "Open in Claude". Top: connection pill (Live / Reconnecting / Mac 
 ### 16.5 State and data flow
 
 ```
-MCKit.APIClient ── /snapshot, REST ──┐
-MCKit.SSEClient ── /stream ──────────┼─► AppStore (@Observable, @MainActor)
+VectorKit.APIClient ── /snapshot, REST ──┐
+VectorKit.SSEClient ── /stream ──────────┼─► AppStore (@Observable, @MainActor)
 NSE (counts) ── App Group snapshot ──┘        │  normalized entities, applies events by seq (idempotent)
                                               ├─► SwiftUI views
                                               └─► SnapshotStore (App Group JSON) ─► WidgetCenter.reloadAllTimelines()
@@ -1264,14 +1315,14 @@ NSE (counts) ── App Group snapshot ──┘        │  normalized entities
 - `AppStore` is the single source for views; no view fetches its own live data.
 - `SessionAuth` actor owns the access token: on 401 or expiry it requests a challenge, signs with the device key, retries once.
 - `Signer` wraps the two Secure Enclave keys: `deviceSign(_:)` (no UI) and `approvalSign(_:reason:)` (presents Face ID via `LAContext`). Approval-key creation uses `SecAccessControlCreateWithFlags(… [.privateKeyUsage, .biometryCurrentSet])`; creation fails closed if biometry isn't enrolled.
-- `LiveActivityCoordinator` observes `Activity<MissionControlAttributes>.pushToStartTokenUpdates`, `activityUpdates`, each activity's `pushTokenUpdates` and `activityStateUpdates`, and posts tokens/state to the daemon. On foreground it reconciles: ends activities whose `mcActivityID` the daemon reports as ended.
-- `PushRegistrar` calls `registerForRemoteNotifications()` on every launch and posts the token with its environment (derived from the build: development → sandbox, TestFlight → production).
+- `LiveActivityCoordinator` observes `Activity<VectorAttributes>.pushToStartTokenUpdates`, `activityUpdates`, each activity's `pushTokenUpdates` and `activityStateUpdates`, and posts tokens/state to the daemon. On foreground it reconciles: ends activities whose `mcActivityID` the daemon reports as ended.
+- `PushRegistrar` calls `registerForRemoteNotifications()` on every launch; success posts the token with its environment (development build → sandbox, TestFlight → production) and sets `apns_registered`; the free-team failure (`no valid aps-environment entitlement`, OBSERVED) is expected and simply leaves `apns_registered=false` — it is not an error state. · CHANGED (rev 3)
 
 ### 16.6 Background behaviour
 
 - SSE runs only while `scenePhase == .active`. On `.active`: refresh token if needed, reconnect with `Last-Event-ID`; if backgrounded > 5 min, fetch `/snapshot` first.
-- Remote notifications wake the NSE (not the app) for alerts; push-to-start and token rotation wake the app briefly (VERIFIED for push-to-start).
-- `BGAppRefreshTask` (`mc.refresh`) requests `/snapshot` opportunistically to keep widgets fresh; never relied upon for correctness.
+- Route `apns` only: remote notifications wake the NSE (not the app); push-to-start and token rotation wake the app briefly. Free team: nothing wakes the app; it only runs in the foreground or in an opportunistic `BGAppRefreshTask`. · CHANGED (rev 3)
+- `BGAppRefreshTask` (`vector.refresh`) requests `/snapshot` opportunistically to keep widgets fresh; never relied upon for correctness.
 - Notification "Deny" action runs in the app's background launch with ~30 s of time: challenge → device-key signature → POST (E17 measures it).
 
 ### 16.7 Visual direction
@@ -1283,10 +1334,10 @@ Plain and dense, native controls. System font, `.monospaced()` for commands and 
 ## 17. Repository structure and module boundaries · CHANGED (native iOS: `ios/` replaces `web/`; Go `apns`, `liveactivity`, `auth/devicekey`)
 
 ```
-mission-control/
-├── cmd/mc/main.go                     subcommand dispatch only
+vector/
+├── cmd/vector/main.go                     subcommand dispatch only
 ├── internal/
-│   ├── hookshim/                      `mc hook`: stdin → frame → socket/spool; PermissionRequest wait
+│   ├── hookshim/                      `vector hook`: stdin → frame → socket/spool; PermissionRequest wait
 │   ├── ipc/                           socket server, frame codec, peer-UID check, spool writer/replayer
 │   ├── claude/
 │   │   ├── adapter/claudehooks202610/ raw → normalized; fixtures/*.json
@@ -1313,22 +1364,22 @@ mission-control/
 │   ├── audit/                         audit writer, export, verify
 │   └── platform/darwin/               launchd plist, keychain, tailscale CLI wrapper
 ├── ios/
-│   ├── MissionControl.xcodeproj
-│   ├── MissionControl/                app target: App, Screens/, Components/, Coordinators/
-│   ├── MissionControlWidgets/         Live Activity + widgets
-│   ├── MissionControlNotificationService/
-│   ├── Packages/MCKit/                Sources/MCKit/{API,SSE,Models,Crypto,Snapshot,Activity}/, Tests/
-│   ├── MissionControlTests/           unit + snapshot tests
-│   └── MissionControlUITests/         XCUITest flows against a stub daemon
+│   ├── Vector.xcodeproj
+│   ├── Vector/                app target: App, Screens/, Components/, Coordinators/
+│   ├── VectorWidgets/         Live Activity + widgets
+│   ├── VectorNotificationService/
+│   ├── Packages/VectorKit/                Sources/VectorKit/{API,SSE,Models,Crypto,Snapshot,Activity}/, Tests/
+│   ├── VectorTests/           unit + snapshot tests
+│   └── VectorUITests/         XCUITest flows against a stub daemon
 ├── test/
 │   ├── fixtures/hooks/                recorded real hook payloads (from E-tests), redacted
 │   ├── fixtures/statements/           signed statements from a real Secure Enclave key (E11) for Go verify tests
-│   ├── fakeclaude/                    replays fixture sequences through `mc hook` like Claude would
+│   ├── fakeclaude/                    replays fixture sequences through `vector hook` like Claude would
 │   ├── fakeapns/                      HTTP/2 TLS server that validates headers, JWT and payload shape
 │   ├── stubdaemon/                    daemon in test mode with seeded data for XCUITest
 │   └── e2e/                           daemon + fakeclaude + iOS Simulator UI tests
 ├── deploy/
-│   ├── launchd/dev.missioncontrol.daemon.plist.tmpl
+│   ├── launchd/dev.vector.daemon.plist.tmpl
 │   └── tailscale/acl-snippet.hujson
 ├── docs/ (see §23)
 ├── Makefile
@@ -1336,7 +1387,7 @@ mission-control/
 └── LICENSE (MIT, yours)
 ```
 
-Dependency rule (enforced by an import test): `hookshim` imports only `ipc` frame types + stdlib. `api` never imports `store` write methods directly — it calls `arbiter`, `checks`, `auth`, `notify` services. Only `store/writer` opens a write connection. `apns` knows nothing about events; `notify` and `liveactivity` hand it fully formed requests. On iOS, extensions depend only on `MCKit`, never on the app target.
+Dependency rule (enforced by an import test): `hookshim` imports only `ipc` frame types + stdlib. `api` never imports `store` write methods directly — it calls `arbiter`, `checks`, `auth`, `notify` services. Only `store/writer` opens a write connection. `apns` knows nothing about events; `notify` and `liveactivity` hand it fully formed requests. On iOS, extensions depend only on `VectorKit`, never on the app target.
 
 Key internal interfaces (Go):
 
@@ -1360,7 +1411,7 @@ type LiveActivities interface { OnStateChange(s Aggregate); OnPresence(active bo
 type Broker interface   { Publish(e events.Event); Subscribe(since int64) (<-chan events.Event, func()) }
 ```
 
-Key interfaces (Swift, `MCKit`):
+Key interfaces (Swift, `VectorKit`):
 
 ```swift
 protocol APIClient: Sendable { func snapshot() async throws -> Snapshot; func permission(_ id: String) async throws -> PermissionWithChallenge
@@ -1387,13 +1438,14 @@ mac_label = "MacBook"                  # shown in the Live Activity
 hold_seconds = 60                      # [E1]
 hold_seconds_max = 120
 presence_idle_seconds = 90
-presence_marker = "~/.mc-present"
+presence_marker = "~/.vector-present"
 never_remote = ["Bash(git push *)", "Bash(sudo *)"]
 
+# [apns] is optional: present only after paid enrolment (route `apns`). Absent on the free Personal Team; `vector doctor` then reports "APNs: not configured (free team)", which is a normal state. · CHANGED (rev 3)
 [apns]
 team_id = "ABCDE12345"
-bundle_id = "dev.yourname.missioncontrol"
-production_key_id = "KEY1234567"       # .p8 itself lives in the Keychain (mc apns import)
+bundle_id = "dev.yourname.vector"
+production_key_id = "KEY1234567"       # .p8 itself lives in the Keychain (vector apns import)
 sandbox_key_id = "KEY7654321"
 
 [notifications]
@@ -1423,33 +1475,33 @@ retention_events_days = 30
 
 | Var | Purpose |
 |---|---|
-| `MC_HOME` | Data dir (default `~/Library/Application Support/MissionControl`) |
-| `MC_CONFIG` | Config path |
-| `MC_SOCKET` | Socket path (shim and daemon) |
-| `MC_LOG_LEVEL` | debug/info/warn |
-| `MC_DEBUG` | Shim writes diagnostics to `$MC_HOME/logs/shim.log` |
-| `MC_DEV_INSECURE_LOCAL=1` | Dev only: skip the Tailscale header check on loopback (for the iOS Simulator against a local daemon); refuses to start if `listen` isn't loopback or if built with `-tags release` |
-| `MC_APNS_FAKE_URL` | Tests only: send APNs requests to `test/fakeapns`; refused in release builds |
+| `VECTOR_HOME` | Data dir (default `~/Library/Application Support/Vector`) |
+| `VECTOR_CONFIG` | Config path |
+| `VECTOR_SOCKET` | Socket path (shim and daemon). **Must be ≤ 100 bytes: macOS rejects longer Unix socket paths with `bind: invalid argument` (OBSERVED).** `vector doctor` checks the resolved path length; the default `~/Library/Application Support/Vector/vector.sock` is fine for normal home directories, and a long `VECTOR_HOME` falls back to `$TMPDIR`-style short paths. · CHANGED (rev 3) |
+| `VECTOR_LOG_LEVEL` | debug/info/warn |
+| `VECTOR_DEBUG` | Shim writes diagnostics to `$VECTOR_HOME/logs/shim.log` |
+| `VECTOR_DEV_INSECURE_LOCAL=1` | Dev only: skip the Tailscale header check on loopback (for the iOS Simulator against a local daemon); refuses to start if `listen` isn't loopback or if built with `-tags release` |
+| `VECTOR_APNS_FAKE_URL` | Tests only: send APNs requests to `test/fakeapns`; refused in release builds |
 
 ### 18.3 launchd
 
-`~/Library/LaunchAgents/dev.missioncontrol.daemon.plist`:
+`~/Library/LaunchAgents/dev.vector.daemon.plist`:
 
 ```xml
 <plist version="1.0"><dict>
-  <key>Label</key><string>dev.missioncontrol.daemon</string>
-  <key>ProgramArguments</key><array><string>/usr/local/bin/mc</string><string>daemon</string></array>
+  <key>Label</key><string>dev.vector.daemon</string>
+  <key>ProgramArguments</key><array><string>/usr/local/bin/vector</string><string>daemon</string></array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>ThrottleInterval</key><integer>5</integer>
   <key>ProcessType</key><string>Background</string>
-  <key>StandardOutPath</key><string>/Users/USER/Library/Logs/MissionControl/daemon.out.log</string>
-  <key>StandardErrorPath</key><string>/Users/USER/Library/Logs/MissionControl/daemon.err.log</string>
+  <key>StandardOutPath</key><string>/Users/USER/Library/Logs/Vector/daemon.out.log</string>
+  <key>StandardErrorPath</key><string>/Users/USER/Library/Logs/Vector/daemon.err.log</string>
   <key>EnvironmentVariables</key><dict><key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string></dict>
 </dict></plist>
 ```
 
-Load with `launchctl bootstrap gui/$(id -u) <plist>`; restart `launchctl kickstart -k gui/$(id -u)/dev.missioncontrol.daemon`. Logs rotate at 10 MiB × 5 (daemon-managed, slog JSON). As a LaunchAgent in the GUI domain the daemon can read the login Keychain items it created.
+Load with `launchctl bootstrap gui/$(id -u) <plist>`; restart `launchctl kickstart -k gui/$(id -u)/dev.vector.daemon`. Logs rotate at 10 MiB × 5 (daemon-managed, slog JSON). As a LaunchAgent in the GUI domain the daemon can read the login Keychain items it created.
 
 ### 18.4 Tailscale
 
@@ -1460,34 +1512,36 @@ tailscale funnel status         # must show nothing
 ```
 MagicDNS and HTTPS certificates must be enabled in the tailnet admin. Enabling HTTPS publishes the machine's `*.ts.net` name in Certificate Transparency logs (a name, not access). ACL snippet (`deploy/tailscale/acl-snippet.hujson`) restricts `tcp:443` on the Mac to the owner's user. The iPhone runs the Tailscale iOS app; App Transport Security is satisfied by the valid certificate with no exceptions.
 
+**Control plane (rev 3): the standard Tailscale control plane (`controlplane.tailscale.com`) is required.** The Mac was previously joined to a self-hosted Headscale server; it is switched with `tailscale up --login-server=https://controlplane.tailscale.com --reset` and `vector doctor` fails if `tailscale debug prefs` reports any other `ControlURL`, because `ts.net` HTTPS certificates are issued through Tailscale's own control plane. OBSERVED on the standard plane (Phase 0): `CertDomains` lists the Mac's `ts.net` name; the first HTTPS request after `tailscale serve` is slow while the certificate is issued (tens of seconds), later requests ~25 ms from the Mac and 200–600 ms from the iPhone over the tailnet; the TLS certificate validates under default App Transport Security with no exceptions. `tailscale serve` supplies `Tailscale-User-Login`, `Tailscale-User-Name`, `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host`; the daemon's owner check on `Tailscale-User-Login` (§11.2) was exercised: 200 with the owner's header, 403 on loopback without it (OBSERVED). `lsof` shows the listener on `127.0.0.1:7317` only, and Funnel is off. · CHANGED (rev 3)
+
 ### 18.5 Install process
 
-Apple side (once):
-1. Enrol in the Apple Developer Program.
-2. Register the App ID with Push Notifications, Time Sensitive Notifications, App Groups and Keychain Sharing; create the App Group.
-3. Create one APNs key for Sandbox and one for Production; download the `.p8` files.
+Apple side (once, free Personal Team):
+1. Sign in to Xcode with the Apple ID (Personal Team). No paid enrolment.
+2. Xcode automatic signing registers the App IDs (app, widget extension) and the App Group `group.<bundle prefix>.vector`; Push Notifications and Time Sensitive are not requested. Trust the developer profile once on the phone (Settings → General → VPN & Device Management).
+3. Weekly: the free profile expires after 7 days; `make ios-dev` re-signs and reinstalls. (Paid enrolment later: add Push Notifications, Time Sensitive Notifications and the NSE, create APNs keys, `vector apns import`; no other change.) · CHANGED (rev 3)
 
 Mac:
 ```
-make release                         # universal mc binary
-sudo install -m 0755 dist/mc /usr/local/bin/mc
-mc install                           # data dir, config template, hooks merge (+backup), launchd plist, bootstrap
-mc apns import --env production AuthKey_KEY1234567.p8   # into Keychain; file then deleted
-mc apns import --env sandbox    AuthKey_KEY7654321.p8
-mc doctor                            # all green required (includes an APNs JWT self-test against Apple)
+make release                         # universal vector binary
+sudo install -m 0755 dist/vector /usr/local/bin/vector
+vector install                           # data dir, config template, hooks merge (+backup), launchd plist, bootstrap
+vector apns import --env production AuthKey_KEY1234567.p8   # into Keychain; file then deleted
+vector apns import --env sandbox    AuthKey_KEY7654321.p8
+vector doctor                            # all green required (includes an APNs JWT self-test against Apple)
 tailscale serve --bg --https=443 http://127.0.0.1:7317
 ```
 
 iPhone:
 ```
-make ios-testflight                  # xcodebuild archive + upload (production APNs), or
+make ios-testflight                  # paid enrolment only: archive + upload (production APNs)
 make ios-dev                         # build & run on the connected iPhone from Xcode (sandbox APNs)
-# open app → allow notifications (incl. Time Sensitive) → allow Live Activities
-mc pair --name "iPhone 12"           # on the Mac: QR + code (5 min)
+# open app → allow notifications → allow Live Activities (Time Sensitive and APNs need paid enrolment and are skipped)
+vector pair --name "iPhone 12"           # on the Mac: QR + code (5 min)
 # app: scan → Face ID once to create and prove the approval key → paired
 ```
 
-`mc uninstall` reverses: unloads launchd, removes hook entries, leaves data and Keychain items unless `--purge`.
+`vector uninstall` reverses: unloads launchd, removes hook entries, leaves data and Keychain items unless `--purge`.
 
 ---
 
@@ -1497,8 +1551,8 @@ Every phase ends with its tests green. Nothing is stubbed "for V2"; phases are b
 
 | # | Subsystem | Depends on | Deliverables | Tests | Failure cases covered |
 |---|---|---|---|---|---|
-| 0 | **Verification spike (throwaway)** | — | A logging-only `mc hook` that dumps raw frames to a file; run E1–E8 on the real Mac; save redacted fixtures. A throwaway iOS target that creates Secure Enclave keys and dumps signed statements (E11 fixtures), and starts a Live Activity via push-to-start from `curl` (E15) | — | Produces fixtures + parameter values; **does not change architecture** |
-| 1 | Repo, CI, contracts | — | Makefile, go.mod, lint, `go-licenses`, `govulncheck`; `events` types; `ipc` frame codec; `docs/api.md`; DB migration 0001; `MCKit` model types generated from the same JSON schemas | codec round-trip, migration up on empty DB, Go↔Swift model schema conformance test | — |
+| 0 | **Verification spike (throwaway)** | — | A logging-only `vector hook` that dumps raw frames to a file; run E1–E8 on the real Mac; save redacted fixtures. A throwaway iOS target that creates Secure Enclave keys and dumps signed statements (E11 fixtures), and starts a Live Activity via push-to-start from `curl` (E15) | — | Produces fixtures + parameter values; **does not change architecture** |
+| 1 | Repo, CI, contracts | — | Makefile, go.mod, lint, `go-licenses`, `govulncheck`; `events` types; `ipc` frame codec; `docs/api.md`; DB migration 0001; `VectorKit` model types generated from the same JSON schemas | codec round-trip, migration up on empty DB, Go↔Swift model schema conformance test | — |
 | 2 | Store | 1 | writer goroutine, read pool, table repos, retention pruner | concurrency (1 writer, N readers), WAL checkpoint, disk-full simulation | DB unavailable → degraded flag |
 | 3 | IPC + shim + spool | 1 | socket server with peer-UID check, shim, spool replay | fuzz shim; daemon-down; slow socket; 1 MiB+ input | daemon crash, schema garbage |
 | 4 | Adapter + minimise + redact | 1, fixtures | `claudehooks202610`, minimisation table, redaction corpus | golden tests per fixture; unknown fields; missing fields | schema change |
@@ -1506,17 +1560,17 @@ Every phase ends with its tests green. Nothing is stubbed "for V2"; phases are b
 | 6 † | Auth | 2 | pairing/rekey codes, challenges, device-key verification (X9.63 keys, DER signatures), statement parser, access tokens, scopes table, rate limits | full matrix in §11.3 using E11 fixtures from a real Secure Enclave and software P-256 keys | stolen phone, replay, clock skew, revoked key |
 | 7 | API + SSE broker | 2, 5, 6 | read routes, snapshot, audit read, SSE with resume/reset, bearer auth | resume across gaps, reset path, 4-stream cap, token expiry mid-stream | SSE drop |
 | 8 | Presence | — | ioreg poller, marker file | parser tests on captured ioreg output | — |
-| 9 | Arbiter | 3, 5, 6, 7, 8 | hold/release, signed decision path, decision mapping, CAS, idempotency, correlation, release triggers | every row of §7.2/§7.3.1/§7.4; fake clock; concurrent decide; native_shown race; shim disconnect | timeouts, multiple requests, phone offline |
+| 9 | Arbiter | 3, 5, 6, 7, 8 | hold/release, signed decision path, decision mapping, CAS, idempotency, correlation, release triggers | every row of §7.2/§7.3.1/§7.4; fake clock; concurrent decide; native_answered race; shim disconnect | timeouts, multiple requests, phone offline |
 | 10 | Git + gh | 2, 5 | collectors, debounce, repo discovery | temp repos with merge/rebase/conflict; locked index; `gh` missing | git lock contention |
 | 11 | Checks | 2, config | runner, queue, cancel, passive matcher | timeout kills group; output tail redaction; remote_trigger=false enforced | runaway process |
-| 12 † | APNs + notifications + Live Activity (daemon) | 2, 6 | `apns` (JWT, HTTP/2, per-environment pools, error handling), `notify` (rules, dedupe, quiet hours, payload encryption), `liveactivity` (aggregate, coalescing, start/update/end/rotate, stale heartbeat) | `fakeapns`: headers, JWT refresh cadence, 400/403/410/413/429/5xx paths; payload plaintext check; Live Activity schema and ≤ 4 KB test; lifecycle with fake clock incl. 7h45m rotation | APNs key rejected, token invalid, throttling |
-| 13 | Health + doctor + install/uninstall | all daemon | `/health`, `mc doctor` (incl. APNs self-test), `mc apns import`, settings merge with backup, launchd, keychain | settings merge idempotence; uninstall leaves foreign hooks intact | hooks removed |
-| 14 † | iOS foundation (`MCKit` + app shell) | 7, 6 | API client, SSE client, `AppStore`, `SessionAuth`, `Signer` (Secure Enclave), pairing + rekey flows, push registration, snapshot store, deep link router, tab shell | Swift Testing: SSE parser, store reducers, seq idempotence, statement bytes match Go parser, push-payload decrypt against Go-encrypted vectors | reconnect, token expiry |
+| 12 † | APNs + notifications + Live Activity (daemon) | 2, 6 | `apns` (JWT, HTTP/2, per-environment pools, error handling), `notify` (rules, dedupe, quiet hours, payload encryption), `liveactivity` (aggregate, coalescing, start/update/end/rotate, stale heartbeat) | `fakeapns`: headers, JWT refresh cadence, 400/403/410/413/429/5xx paths; payload plaintext check; Live Activity schema and ≤ 4 KB test; lifecycle with fake clock incl. 7h45m rotation | APNs key rejected, token invalid, throttling; free team: built and tested against `fakeapns` only, dormant until a device reports route `apns` |
+| 13 | Health + doctor + install/uninstall | all daemon | `/health`, `vector doctor` (incl. APNs self-test), `vector apns import`, settings merge with backup, launchd, keychain | settings merge idempotence; uninstall leaves foreign hooks intact | hooks removed |
+| 14 † | iOS foundation (`VectorKit` + app shell) | 7, 6 | API client, SSE client, `AppStore`, `SessionAuth`, `Signer` (Secure Enclave), pairing + rekey flows, push registration, snapshot store, deep link router, tab shell | Swift Testing: SSE parser, store reducers, seq idempotence, statement bytes match Go parser, push-payload decrypt against Go-encrypted vectors | reconnect, token expiry |
 | 15 † | iOS screens | 14 | all §16.4 screens, permission decision flow with Face ID, notification categories and background Deny, audit, settings | XCUITest against `stubdaemon` on iPhone 12 simulator profile; accessibility audit (`performAccessibilityAudit`) | offline decision retry, biometry unavailable |
-| 15b † | iOS extensions | 12, 14 | Notification Service Extension; widget extension with Live Activity (all presentations) and widgets; `LiveActivityCoordinator` | NSE decrypt/timeout tests; widget snapshot tests; Live Activity previews; push-to-start in Simulator via `fakeapns`-generated payloads | NSE failure → placeholder |
+| 15b † | iOS extensions | 12, 14 | Notification Service Extension; widget extension with Live Activity (all presentations) and widgets; `LiveActivityCoordinator` | NSE decrypt/timeout tests; widget snapshot tests; Live Activity previews; push-to-start in Simulator via `fakeapns`-generated payloads | NSE failure → placeholder; free team: the NSE builds and is exercised only against synthetic payloads; widget extension and local Live Activity run on device |
 | 16 † | E2E integration | all | fakeclaude scenarios through real daemon + iOS Simulator (Simulator supports ActivityKit push testing on Apple-silicon Macs, VERIFIED) | §20.1 scenario list | — |
 | 17 | Hardening | all | security checklist, fuzzing, soak (72 h with fakeclaude at realistic rates), perf budgets | §11.3, soak | leaks, unbounded tables |
-| 18 † | Real-device validation | all | §20.2 executed on the real Mac + iPhone 12 and recorded as OBSERVED in `docs/verification.md` | — | — |
+| 18 † | Real-device validation | all | §20.2 executed on the real Mac + iPhone 12 and recorded as OBSERVED in `docs/verification.md` | — | —; free team: E9, E15, E16 and the remote half of E17 are recorded as BLOCKED (free-tier limitation), not OBSERVED |
 
 Performance budgets (checked in 17): shim wall time p99 < 15 ms for async events on an M-series Mac; ingest-to-SSE p95 < 150 ms; hook-to-APNs-request p95 < 300 ms; daemon RSS < 60 MB with 10 live sessions; DB < 200 MB at 30-day retention under heavy use; app cold start to cached Sessions screen < 1 s on iPhone 12; NSE decrypt < 200 ms.
 
@@ -1529,7 +1583,7 @@ Performance budgets (checked in 17): shim wall time p99 < 15 ms for async events
 - **Unit (Go)**: adapters (golden fixtures), minimise/redact, state machine, arbiter (fake clock), scope table, settings merge, git parsers, notification rules, statement verification (real SE fixtures + software keys, DER edge cases, high-S signatures accepted per ECDSA), APNs JWT and request building, Live Activity aggregation and payload size, store repos.
 - **Unit (Swift)**: SSE parser (chunk boundaries, `retry`, comments, reconnect), `AppStore` reducers, statement builder byte-exactness against Go, push payload decrypt (Go-produced vectors), snapshot store, deep-link router. Signer tested with a software P-256 key behind the `Signer` protocol; the Secure Enclave path is covered on device (E11).
 - **Integration**: daemon in-process with temp DB and temp socket; `fakeclaude` sequences: single session happy path; 5 concurrent sessions; clear/resume/fork lineage; RC bridge id present; subagent nesting; StopFailure; schema drift (renamed field, new event).
-- **Permission-flow**: hold → signed allow; hold → signed deny+interrupt; allow signed with device key (rejected); hold → timeout; presence active → hold 0; no APNs registration → hold 0; notifications unauthorised → hold 0; native_shown during hold; two concurrent requests same session; decision after expiry (409); expired challenge (410); input_hash mismatch (422); duplicate POST same key; daemon killed mid-hold (shim prints nothing); malformed suggestions (allow_session_rule hidden).
+- **Permission-flow**: hold → signed allow; hold → signed deny+interrupt; allow signed with device key (rejected); hold → timeout; presence active → hold 0; no APNs registration → hold 0; notifications unauthorised → hold 0; native_answered during hold; two concurrent requests same session; decision after expiry (409); expired challenge (410); input_hash mismatch (422); duplicate POST same key; daemon killed mid-hold (shim prints nothing); malformed suggestions (allow_session_rule hidden).
 - **Push**: `fakeapns` asserts topic, push type, priority, collapse ID, JWT age, and that no alert payload contains plaintext beyond the placeholder; Live Activity start/update/end/rotate sequences; 410 invalidation; 429 backoff.
 - **Multi-session**: 10 sessions × 200 events/min for 10 min; ordering per session preserved; no cross-session leakage in snapshot; Live Activity coalescing holds ≤ 1 update / 30 s.
 - **Network-loss**: SSE client killed for 30 s / 2 h (forces `reset`); APNs unreachable then recovered.
@@ -1546,22 +1600,22 @@ Each experiment records result, Claude Code version, iOS version and date in `do
 | # | Experiment | Procedure | Pass / outcome recorded | Parameter it sets |
 |---|---|---|---|---|
 | E1 | Native dialog during sync hold | Spike shim that sleeps 30 s on PermissionRequest. Start `claude --remote-control`, trigger `npm install x`. Watch terminal and Claude app | Record whether the dialog/RC prompt appears before the hook returns; whether `Notification(permission_prompt)` fires during or after | `hold_seconds` default; whether native_shown trigger is primary |
-| E2 | Late decision after native answer | If E1 shows concurrency: answer in terminal at 5 s, shim returns allow at 30 s | Record which wins; confirm MC release-on-native prevents it | none (guard already designed) |
+| E2 | Late decision after native answer | If E1 shows concurrency: answer in terminal at 5 s, shim returns allow at 30 s | Record which wins; confirm Vector release-on-native prevents it | none (guard already designed) |
 | E3 | Shim parent PID | Exec-form hook prints `getppid()` and `ps -o comm= -p` | parent is the claude process (for CLI, VS Code, Desktop, RC server) | liveness strategy per host |
 | E4 | Outcome correlation | Approve via hook, check PostToolUse arrives with matching tool_input | match rate over 50 approvals | correlation window |
 | E5 | Mode staleness | Shift+Tab without other activity; measure time until next event carries new mode | typical lag | UI copy only |
 | E6 | Subagent completeness | Run tasks spawning nested/background subagents in CLI, VS Code, Desktop | Start/Stop pairing rate | `partial` heuristics |
-| E7 | RC deep link | Compare `$CLAUDE_CODE_BRIDGE_SESSION_ID` to the URL in the Claude app; tap "Open in Claude" from MC on the iPhone | IDs equal? Universal link opens the Claude app at the session? | deep-link form |
+| E7 | RC deep link | Compare `$CLAUDE_CODE_BRIDGE_SESSION_ID` to the URL in the Claude app; tap "Open in Claude" from Vector on the iPhone | IDs equal? Universal link opens the Claude app at the session? | deep-link form |
 | E8 | Bash failure semantics | `false`, `exit 3`, a failing `npm test` | PostToolUse vs PostToolUseFailure | passive check labelling |
-| E9 † | APNs alerts on iPhone 12 / iOS 27 | 50 permission alerts: unlocked, locked, Focus (allowing Time Sensitive / not), Low Power Mode; collapse-ID replacement on resolve | delivery latency p50/p95; NSE decrypt success rate; replacement works | `hold_seconds` lower bound; alert copy |
-| E10 † | App background & resume | Background 1 min / 30 min / overnight; reopen; also BG refresh effect on widget freshness | time to live data; snapshot path taken; widget age distribution | snapshot threshold; widget staleness copy |
-| E11 † | Secure Enclave keys and Face ID | Create both keys; sign 100 statements; verify in Go; add an alternate appearance in Face ID settings and confirm the approval key becomes unusable while the device key keeps working; reboot; iOS update | all signatures verify; biometry change invalidates approval key only; keys survive reboot and update | re-key UX copy |
-| E12 | Mac sleep with caffeinate | Lid closed on AC vs battery; sleep/wake cycles | wake detection fires; RC reconnects; MC recovers; Live Activity goes stale then recovers | — |
+| E9 † | APNs alerts on iPhone 12 / iOS 27 | 50 permission alerts: unlocked, locked, Focus (allowing Time Sensitive / not), Low Power Mode; collapse-ID replacement on resolve | delivery latency p50/p95; NSE decrypt success rate; replacement works | `hold_seconds` lower bound; alert copy. **Phase 0 status: BLOCKED on the free team (no push entitlement).** |
+| E10 † | App background & resume | Background 1 min / 30 min / overnight; reopen; also BG refresh effect on widget freshness | time to live data; snapshot path taken; widget age distribution | snapshot threshold; widget staleness copy. **Phase 0 status: PARTIAL (BGAppRefresh scheduled, firing unobserved); finish in phase 18.** |
+| E11 † | Secure Enclave keys and Face ID | Create both keys; sign 100 statements; verify in Go; add an alternate appearance in Face ID settings and confirm the approval key becomes unusable while the device key keeps working; reboot; iOS update | all signatures verify; biometry change invalidates approval key only; keys survive reboot and update | re-key UX copy. **Phase 0 status: DONE except biometry-change, reboot and iOS-update persistence (relaunch persistence and 103/103 Go verification OBSERVED).** |
+| E12 | Mac sleep with caffeinate | Lid closed on AC vs battery; sleep/wake cycles | wake detection fires; RC reconnects; Vector recovers; Live Activity goes stale then recovers | — |
 | E13 | Presence routing | At desk: permission prompt appears instantly in terminal. Away (idle > 90 s): phone alert first | both | `presence_idle_seconds` |
 | E14 | End-to-end soak | One working day of real use with 3+ sessions | no lost events (compare counts vs debug shim log), no fail-open, Live Activity rotation observed if > 7h45m | — |
-| E15 † | Live Activity push-to-start, updates, stale, end | From the daemon: push-to-start while away; updates at priority 5 and 10; stop the daemon to force staleness; end with dismissal date; dismiss manually | start succeeds and token arrives; Lock Screen renders on iPhone 12; stale view appears after `stale-date`; dismissal reported | `stale_after_seconds`, `heartbeat_seconds` |
-| E16 † | Live Activity budget | Burst priority-10 updates; then sustained priority-5 every 30 s for 2 h; toggle "More Frequent Updates" in Settings | throttling onset; whether priority 5 is ever delayed noticeably | `min_update_interval_seconds` |
-| E17 † | Lock-screen Deny | Phone locked; alert arrives; Deny from the notification after unlocking with Face ID | round trip completes within hold; measure time; failure fallback notification works | whether Deny action stays enabled by default |
+| E15 † | Live Activity push-to-start, updates, stale, end | From the daemon: push-to-start while away; updates at priority 5 and 10; stop the daemon to force staleness; end with dismissal date; dismiss manually | start succeeds and token arrives; Lock Screen renders on iPhone 12; stale view appears after `stale-date`; dismissal reported | `stale_after_seconds`, `heartbeat_seconds`. **Phase 0 status: BLOCKED for remote start/update; local start/update/render OBSERVED.** |
+| E16 † | Live Activity budget | Burst priority-10 updates; then sustained priority-5 every 30 s for 2 h; toggle "More Frequent Updates" in Settings | throttling onset; whether priority 5 is ever delayed noticeably | `min_update_interval_seconds`. **Phase 0 status: BLOCKED (no remote updates).** |
+| E17 † | Lock-screen Deny | Phone locked; alert arrives; Deny from the notification after unlocking with Face ID | round trip completes within hold; measure time; failure fallback notification works | whether Deny action stays enabled by default. **Phase 0 status: PARTIAL: local-notification Deny signed in ~25 ms in the background (OBSERVED); network leg tested in the tailnet pass (docs/verification.md); remote delivery BLOCKED.** |
 
 ---
 
@@ -1576,7 +1630,7 @@ Each experiment records result, Claude Code version, iOS version and date in `do
 | onikan27/claude-code-monitor | onikan27 | **MIT** (VERIFIED: repo LICENSE, README) | Reference only (no code reused) | Allowed | Allowed | Allowed | Required if copied | Its keystroke/screen-capture features conflict with this spec's no-shell rule |
 | hoangsonww/Claude-Code-Agent-Monitor | hoangsonww | **MIT** (VERIFIED: repo LICENSE badge/README); repo also has a CLA for contributors | Reference only | Allowed | Allowed | Allowed | Required if copied | — |
 | shobhit99/claude-watch | shobhit99 | UNKNOWN (not inspected) | Reference for the same blocking-hook pattern only | — | — | — | — | Don't copy without checking licence |
-| Apple SDKs (SwiftUI, ActivityKit, WidgetKit, CryptoKit, LocalAuthentication, UserNotifications) and APNs | Apple | Apple Developer Program License Agreement (INFERRED: governs SDK use, APNs access and TestFlight; read it at enrolment) | Use | Your code only | Yes | Only via Apple distribution channels (TestFlight / development provisioning) | — | Paid annual membership; APNs keys are tied to the team; TestFlight builds expire |
+| Apple SDKs (SwiftUI, ActivityKit, WidgetKit, CryptoKit, LocalAuthentication, UserNotifications) and APNs | Apple | Apple Developer Program License Agreement (INFERRED: governs SDK use, APNs access and TestFlight; read it at enrolment) | Use | Your code only | Yes | Only via Apple distribution channels (TestFlight / development provisioning) | — | Paid annual membership; APNs keys are tied to the team; TestFlight builds expire; **free Personal Team is the baseline: no membership fee, 7-day profiles, no APNs/Time Sensitive/remote ActivityKit/NSE execution (OBSERVED). Paid membership is optional and additive** |
 | Tailscale | Tailscale Inc. | Client core BSD-3-Clause; service under Tailscale terms (INFERRED from prior knowledge; check before relying) | Use (Personal plan), Mac and iOS apps | — | Yes | — | — | Coordination server sees device metadata, not traffic |
 | modernc.org/sqlite, oklog/ulid, BurntSushi/toml | various | BSD-3 / Apache-2.0 / MIT expected | Use | Yes | Yes | Yes | Keep NOTICE | Enforced by `go-licenses` in CI against an allowlist; any non-allowlisted licence fails the build. iOS app has no third-party dependencies. |
 
@@ -1588,25 +1642,25 @@ Your own project: MIT (or keep private; nothing above forces either).
 
 ## 22. THIS IS WHAT WE ARE BUILDING · CHANGED (native iOS)
 
-**Scope.** A single-user, self-hosted Mission Control for Claude Code on one Mac: all-sessions dashboard, session detail, global activity feed, permission inbox with remote Allow/Deny, Git and PR/CI state, configured checks with phone-triggered runs, APNs alerts, a Lock Screen Live Activity and widgets, connection health, device and key management, and a signed, verifiable audit log. Conversation, prompting and general mode changes stay in Claude Code Remote Control, which Mission Control links into.
+**Scope.** A single-user, self-hosted Vector for Claude Code on one Mac: all-sessions dashboard, session detail, global activity feed, permission inbox with remote Allow/Deny, Git and PR/CI state, configured checks with phone-triggered runs, APNs alerts, a Lock Screen Live Activity and widgets, connection health, device and key management, and a signed, verifiable audit log. Conversation, prompting and general mode changes stay in Claude Code Remote Control, which Vector links into.
 
-**Architecture.** One Go binary `mc` acting as hook shim, daemon (launchd LaunchAgent) and admin CLI. Claude Code command hooks (exec form; only PermissionRequest synchronous) → Unix socket (0600, same-UID) → daemon → SQLite (WAL) → REST + SSE on 127.0.0.1:7317 → `tailscale serve` HTTPS on the tailnet → native SwiftUI iPhone app. The daemon also sends APNs alerts and ActivityKit pushes directly to Apple.
+**Architecture.** One Go binary `vector` acting as hook shim, daemon (launchd LaunchAgent) and admin CLI. Claude Code command hooks (exec form; only PermissionRequest synchronous) → Unix socket (0600, same-UID) → daemon → SQLite (WAL) → REST + SSE on 127.0.0.1:7317 → `tailscale serve` HTTPS on the tailnet → native SwiftUI iPhone app. The daemon also sends APNs alerts and ActivityKit pushes directly to Apple.
 
 **Stack.** Go, SQLite (`modernc.org/sqlite`), SSE + HTTPS POST, Swift 6 / SwiftUI / ActivityKit / WidgetKit / CryptoKit Secure Enclave / LocalAuthentication / UserNotifications, APNs (token auth), Tailscale, launchd.
 
 **Security model.** Loopback-only listener; tailnet-only exposure with Funnel forbidden; owner check on `Tailscale-User-Login`; two non-exportable Secure Enclave keys per phone; 15-minute bearer tokens minted by device-key signatures over single-use challenges; every Allow and admin change signed by a Face-ID-gated approval key over a statement binding the exact request, verified by the server; Deny signed by the device key; read-only stream structurally separated from a single decision endpoint; no shell, no prompt sending, no rule persistence beyond the session, no mode switch except to Accept Edits inside an Allow; end-to-end encrypted alert content; minimal Live Activity content; full audit with stored signatures.
 
-**Mobile strategy.** Native SwiftUI app only, built for iPhone 12 on iOS 27 (deployment target iOS 18), with a Notification Service Extension and a widget extension; distributed privately via TestFlight and Xcode builds. A web client may be added later against the same API and is not part of this build.
+**Mobile strategy.** Native SwiftUI app only, built for iPhone 12 on iOS 27 (deployment target iOS 18), with a widget extension (and a Notification Service Extension that activates only on paid enrolment); distributed privately as an Xcode build signed by the free Apple Personal Team (reinstalled every ≤ 7 days). A web client may be added later against the same API and is not part of this build. · CHANGED (rev 3)
 
 **Claude Code integration.** Documented hooks and `$CLAUDE_CODE_BRIDGE_SESSION_ID` only. No transcript content, no control protocol, no PTY, no AppleScript.
 
 **Session architecture.** Sessions keyed by Claude `session_id`, bound to `(pid, start time)` from the hook's parent process, derived status state machine, PID liveness every 10 s, lineage across clear/resume/fork, spool replay and transcript-stat backfill after daemon restart.
 
-**Permission architecture.** Hold-and-release: when you're away from the Mac and your phone can be alerted, Mission Control holds the PermissionRequest for up to 60 s (tunable by E1/E9) waiting for a signed decision from the phone; at your desk, or on timeout, native dialog, or any failure, it returns no decision and the normal terminal/Remote Control prompt takes over. Decisions are signature-verified, compare-and-set, idempotent, audited, and mapped exactly to the documented hook output.
+**Permission architecture.** Hold-and-release: when you're away from the Mac and your phone can be alerted, Vector holds the PermissionRequest for up to 60 s (tunable by E1/E9) waiting for a signed decision from the phone; at your desk, or on timeout, native dialog, or any failure, it returns no decision and the normal terminal/Remote Control prompt takes over. Decisions are signature-verified, compare-and-set, idempotent, audited, and mapped exactly to the documented hook output.
 
 **Networking.** Tailscale with MagicDNS + HTTPS certs; `tailscale serve` → 127.0.0.1:7317; no public endpoints; one outbound path to APNs.
 
-**Notifications.** APNs alerts (encrypted content, decrypted on the phone) for permission needed, long turn completed, turn failed, session lost, check failed and daemon crash recovered; one aggregate Live Activity started and updated via ActivityKit push while you're away, whose stale state signals that the Mac has stopped reporting; Lock Screen and Home Screen widgets from an App Group snapshot.
+**Notifications.** Capability-driven (§0.1). Route `apns` (paid enrolment): APNs alerts with encrypted content and remote Live Activity updates. Route `foreground` (free team, baseline): local notifications and a local Live Activity driven by the stream while the app is open, widgets from an App Group snapshot. Closed app on the free team: Claude Code Remote Control's own push. The Live Activity stale state signals that the Mac, or the app, has stopped reporting. · CHANGED (rev 3)
 
 **Persistence.** SQLite with the schema in §8; minimised and secret-redacted event data; no transcripts; 30-day events, 72-hour raw frames, permanent audit, permission and device-key records. On the phone: only the last snapshot in the App Group container and Keychain-held key blobs.
 
@@ -1620,7 +1674,7 @@ docs/
   setup.md             Apple Developer setup, Mac install, APNs key import, Tailscale, iPhone install, pairing, RC push settings
   architecture.md      §4–§7 condensed, diagrams
   api.md               REST + SSE + socket protocol (source of truth for the app)
-  events.md            mc.event/1 envelope and type registry
+  events.md            vector.event/1 envelope and type registry
   security.md          threat model, controls, key model, checklist
   permissions.md       hold-and-release behaviour, signed decision protocol, what each button sends
   push.md              APNs alerts, payload encryption, Live Activity lifecycle and content rules, widgets
@@ -1634,13 +1688,13 @@ docs/
 ### Development commands
 
 ```
-make dev             # daemon with MC_DEV_INSECURE_LOCAL=1 for the iOS Simulator
-make test            # go test ./... + swift test (MCKit) + xcodebuild test (app)
+make dev             # daemon with VECTOR_DEV_INSECURE_LOCAL=1 for the iOS Simulator
+make test            # go test ./... + swift test (VectorKit) + xcodebuild test (app)
 make e2e             # daemon + fakeclaude + fakeapns + iOS Simulator UI tests
 make fuzz            # shim, adapter and statement-parser fuzzers (60 s each)
 make lint            # golangci-lint, swiftformat --lint, swiftlint
 make licenses        # go-licenses allowlist
-make release         # universal mc binary, -tags release
+make release         # universal vector binary, -tags release
 make ios-dev         # build and install on the connected iPhone (sandbox APNs)
 make ios-testflight  # archive and upload to TestFlight (production APNs)
 ```
