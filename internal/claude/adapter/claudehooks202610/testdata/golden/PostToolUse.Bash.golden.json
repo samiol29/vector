@@ -1,0 +1,71 @@
+{
+  "events": [
+    {
+      "data": {
+        "duration_ms": 104,
+        "tool": "Bash"
+      },
+      "id": "\u003cid\u003e",
+      "occurred_at": "2026-10-05T08:41:02.113Z",
+      "received_at": "2026-10-05T08:41:02.119Z",
+      "schema": "vector.event/1",
+      "seq": 0,
+      "severity": "debug",
+      "source": {
+        "adapter": "claudehooks/2026-10",
+        "claude_session_id": "00000000-0000-4000-8000-000000000001",
+        "kind": "claude_hook",
+        "name": "PostToolUse",
+        "tool_use_id": "toolu_REDACTED01"
+      },
+      "type": "tool.succeeded",
+      "unknown_fields": []
+    }
+  ],
+  "facts": {
+    "AgentID": "",
+    "AgentType": "",
+    "BridgeSessionID": "session_01Ug",
+    "ClaudeSessionID": "00000000-0000-4000-8000-000000000001",
+    "Cwd": "/tmp/vector-spike/proj",
+    "Dropped": false,
+    "DurationMS": 104,
+    "EndReason": "",
+    "ErrorPreview": "",
+    "ErrorType": "",
+    "HasToolInput": true,
+    "Hook": "PostToolUse",
+    "IsInterrupt": false,
+    "MessagePreview": "",
+    "Model": "",
+    "NewCwd": "",
+    "NotificationType": "",
+    "ObservedAt": 1791189662113,
+    "OldCwd": "",
+    "PID": 4242,
+    "PIDStartUS": 1759650000000000,
+    "ParseError": false,
+    "PermissionMode": "default",
+    "PromptID": "00000000-0000-4000-8000-000000000007",
+    "PromptLength": 0,
+    "RiskFlags": null,
+    "StartSource": "",
+    "Suggestions": null,
+    "Title": "",
+    "ToolInput": {
+      "Detail": {
+        "command": "python3 -c \"open('e4-file.txt','w').write('x')\"",
+        "description": "Write 'x' to e4-file.txt"
+      },
+      "InputHash": "sha256:c100040b79c83c5be63556da1f2a16ed0f0e96a9eba02e8eec5e31c1c0855523",
+      "Summary": "python3 -c \"open('e4-file.txt','w').write('x')\"",
+      "Tool": "Bash"
+    },
+    "ToolName": "Bash",
+    "ToolUseID": "toolu_REDACTED01",
+    "TranscriptPath": "/Users/USER/.claude/projects/-redacted-project/REDACTED_SESSION.jsonl",
+    "Trigger": "",
+    "UnknownEvent": false
+  },
+  "warnings": []
+}

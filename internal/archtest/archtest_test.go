@@ -69,6 +69,10 @@ var rules = []rule{
 	{pkg: "api", forbid: []string{"store/writer"}, why: "§17: api never imports store write methods; it calls arbiter, checks, auth and notify services"},
 	{pkg: "auth/devicekey", forbid: []string{"store", "api", "arbiter"}, why: "signature verification is pure and testable without storage"},
 	{pkg: "redact", noThirdParty: true, allowOnly: []string{}, why: "redaction is a leaf package applied everywhere"},
+	{pkg: "canonjson", noThirdParty: true, allowOnly: []string{}, why: "canonical JSON is shared with the Swift client and must stay dependency-free"},
+	{pkg: "claude/minimize", noThirdParty: true, allowOnly: []string{"canonjson", "redact"}, why: "minimisation is a pure function of the tool input"},
+	{pkg: "claude/adapter", noThirdParty: true, allowOnly: []string{"claude/minimize", "events", "ipc"}, why: "the adapter interface sees only events, minimised input and shim metadata"},
+	{pkg: "claude/adapter/claudehooks202610", noThirdParty: true, allowOnly: []string{"claude/adapter", "claude/minimize", "contract", "events", "ipc", "redact"}, why: "an adapter is a pure function of the payload; it never touches storage, the network or the daemon"},
 }
 
 func TestModuleBoundaries(t *testing.T) {

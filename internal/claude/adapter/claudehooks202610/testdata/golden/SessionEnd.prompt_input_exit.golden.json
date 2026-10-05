@@ -1,0 +1,66 @@
+{
+  "events": [
+    {
+      "data": {
+        "reason": "prompt_input_exit"
+      },
+      "id": "\u003cid\u003e",
+      "occurred_at": "2026-10-05T08:41:02.113Z",
+      "received_at": "2026-10-05T08:41:02.119Z",
+      "schema": "vector.event/1",
+      "seq": 0,
+      "severity": "info",
+      "source": {
+        "adapter": "claudehooks/2026-10",
+        "claude_session_id": "00000000-0000-4000-8000-000000000004",
+        "kind": "claude_hook",
+        "name": "SessionEnd"
+      },
+      "type": "session.ended",
+      "unknown_fields": []
+    }
+  ],
+  "facts": {
+    "AgentID": "",
+    "AgentType": "",
+    "BridgeSessionID": "session_01Ug",
+    "ClaudeSessionID": "00000000-0000-4000-8000-000000000004",
+    "Cwd": "/tmp/vector-spike/proj",
+    "Dropped": false,
+    "DurationMS": null,
+    "EndReason": "prompt_input_exit",
+    "ErrorPreview": "",
+    "ErrorType": "",
+    "HasToolInput": false,
+    "Hook": "SessionEnd",
+    "IsInterrupt": false,
+    "MessagePreview": "",
+    "Model": "",
+    "NewCwd": "",
+    "NotificationType": "",
+    "ObservedAt": 1791189662113,
+    "OldCwd": "",
+    "PID": 4242,
+    "PIDStartUS": 1759650000000000,
+    "ParseError": false,
+    "PermissionMode": "",
+    "PromptID": "00000000-0000-4000-8000-000000000006",
+    "PromptLength": 0,
+    "RiskFlags": null,
+    "StartSource": "",
+    "Suggestions": null,
+    "Title": "",
+    "ToolInput": {
+      "Detail": null,
+      "InputHash": "",
+      "Summary": "",
+      "Tool": ""
+    },
+    "ToolName": "",
+    "ToolUseID": "",
+    "TranscriptPath": "/Users/USER/.claude/projects/-redacted-project/REDACTED_SESSION.jsonl",
+    "Trigger": "",
+    "UnknownEvent": false
+  },
+  "warnings": []
+}

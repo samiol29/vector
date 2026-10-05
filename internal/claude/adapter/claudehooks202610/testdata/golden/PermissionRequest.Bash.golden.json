@@ -1,0 +1,61 @@
+{
+  "events": [],
+  "facts": {
+    "AgentID": "",
+    "AgentType": "",
+    "BridgeSessionID": "session_01Ug",
+    "ClaudeSessionID": "00000000-0000-4000-8000-000000000001",
+    "Cwd": "/tmp/vector-spike/proj",
+    "Dropped": false,
+    "DurationMS": null,
+    "EndReason": "",
+    "ErrorPreview": "",
+    "ErrorType": "",
+    "HasToolInput": true,
+    "Hook": "PermissionRequest",
+    "IsInterrupt": false,
+    "MessagePreview": "",
+    "Model": "",
+    "NewCwd": "",
+    "NotificationType": "",
+    "ObservedAt": 1791189662113,
+    "OldCwd": "",
+    "PID": 4242,
+    "PIDStartUS": 1759650000000000,
+    "ParseError": false,
+    "PermissionMode": "default",
+    "PromptID": "00000000-0000-4000-8000-000000000007",
+    "PromptLength": 0,
+    "RiskFlags": null,
+    "StartSource": "",
+    "Suggestions": [
+      {
+        "behavior": "allow",
+        "destination": "localSettings",
+        "rules": [
+          {
+            "ruleContent": "python3 -c \"open('e4-file.txt','w').write('x')\"",
+            "toolName": "Bash"
+          }
+        ],
+        "type": "addRules"
+      }
+    ],
+    "Title": "",
+    "ToolInput": {
+      "Detail": {
+        "command": "python3 -c \"open('e4-file.txt','w').write('x')\"",
+        "description": "Write 'x' to e4-file.txt"
+      },
+      "InputHash": "sha256:c100040b79c83c5be63556da1f2a16ed0f0e96a9eba02e8eec5e31c1c0855523",
+      "Summary": "python3 -c \"open('e4-file.txt','w').write('x')\"",
+      "Tool": "Bash"
+    },
+    "ToolName": "Bash",
+    "ToolUseID": "",
+    "TranscriptPath": "/Users/USER/.claude/projects/-redacted-project/REDACTED_SESSION.jsonl",
+    "Trigger": "",
+    "UnknownEvent": false
+  },
+  "warnings": []
+}

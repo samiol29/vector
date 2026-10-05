@@ -1,0 +1,127 @@
+{
+ "description": "Canonical JSON vectors shared by Go (internal/canonjson) and Swift (VectorKit). 'canonical' was written by hand, independently of either implementation.",
+ "vectors": [
+  {
+   "name": "empty object",
+   "input": "{}",
+   "canonical": "{}",
+   "sha256": "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+  },
+  {
+   "name": "empty array",
+   "input": "[]",
+   "canonical": "[]",
+   "sha256": "sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+  },
+  {
+   "name": "whitespace",
+   "input": "  {\n \"b\" : 1 ,\t\"a\" : [ 1 , 2 ] }  ",
+   "canonical": "{\"a\":[1,2],\"b\":1}",
+   "sha256": "sha256:94a786c3662bc7beeb598efa7d8cb58d7bea25d6c275ea9785a0230ff1f8c2ba"
+  },
+  {
+   "name": "key order is byte order",
+   "input": "{\"b\":1,\"a\":2,\"B\":3,\"aa\":4,\"_\":5,\"é\":6,\"Z\":7}",
+   "canonical": "{\"B\":3,\"Z\":7,\"_\":5,\"a\":2,\"aa\":4,\"b\":1,\"é\":6}",
+   "sha256": "sha256:e2dd44daa23d531e8fa9a0cd98fd7d6afa6cd3614b46ad9abd816ccabf903a49"
+  },
+  {
+   "name": "nested objects sorted",
+   "input": "{\"z\":{\"y\":1,\"x\":{\"b\":true,\"a\":null}},\"a\":[{\"d\":1,\"c\":2}]}",
+   "canonical": "{\"a\":[{\"c\":2,\"d\":1}],\"z\":{\"x\":{\"a\":null,\"b\":true},\"y\":1}}",
+   "sha256": "sha256:891b3a531b93b1d5af40c88b078b90503becdb845716fa527509347915a4a5c7"
+  },
+  {
+   "name": "strings: required escapes",
+   "input": "{\"s\":\"quote\\\" slash\\\\ nl\\n cr\\r tab\\t bs\\b ff\\f\"}",
+   "canonical": "{\"s\":\"quote\\\" slash\\\\ nl\\n cr\\r tab\\t bs\\b ff\\f\"}",
+   "sha256": "sha256:9d6c1e46c044aa9b9b02ec3f56870b266bc1d32eed41f3387c614b7475408bf8"
+  },
+  {
+   "name": "control characters use lowercase \\u00xx",
+   "input": "{\"s\":\"\\u0001\\u001f\\u007f\"}",
+   "canonical": "{\"s\":\"\\u0001\\u001f\"}",
+   "sha256": "sha256:fbc5cb1d6c96c2f4624018cbfa1a5c9062f52fe687ffa2a398a2e3380aa17dd1"
+  },
+  {
+   "name": "html characters and U+2028 stay raw",
+   "input": "{\"s\":\"<a href=\\\"x\\\">&amp;</a> \\u2028 \\u2029\"}",
+   "canonical": "{\"s\":\"<a href=\\\"x\\\">&amp;</a>    \"}",
+   "sha256": "sha256:c78e7c4341501a6dd1a9c36bbef1a7d64ac1ac552b1d850510b84e4714c1ed46"
+  },
+  {
+   "name": "escaped solidus becomes raw",
+   "input": "{\"u\":\"a\\/b\"}",
+   "canonical": "{\"u\":\"a/b\"}",
+   "sha256": "sha256:5c9a1bdf01d49cf98b890bf319f4160f69876127a85839d71e952f73b8a61e8c"
+  },
+  {
+   "name": "unicode escapes become raw",
+   "input": "{\"e\":\"\\u00e9\\u4e2d\\ud83d\\ude00\"}",
+   "canonical": "{\"e\":\"é中😀\"}",
+   "sha256": "sha256:a35881a6cf415021eab46d6aec69be06657a3c7b14bbfa80add37491771fe91e"
+  },
+  {
+   "name": "numbers keep their text",
+   "input": "{\"a\":0,\"b\":-1,\"c\":1.5,\"d\":1e3,\"e\":12345678901234567890,\"f\":1.0}",
+   "canonical": "{\"a\":0,\"b\":-1,\"c\":1.5,\"d\":1e3,\"e\":12345678901234567890,\"f\":1.0}",
+   "sha256": "sha256:f5ffc308152910dfba25cee6f453814004fb2782bde138e2b355e9ec43b04ad2"
+  },
+  {
+   "name": "literals",
+   "input": "[true,false,null]",
+   "canonical": "[true,false,null]",
+   "sha256": "sha256:4d0f18de2133118249c26acc481838d4f6bb6bc1de882d99abbd19ae9397e8df"
+  },
+  {
+   "name": "tool_input example",
+   "input": "{\"command\": \"npm install zod\", \"description\": \"Install zod\", \"run_in_background\": false}",
+   "canonical": "{\"command\":\"npm install zod\",\"description\":\"Install zod\",\"run_in_background\":false}",
+   "sha256": "sha256:cb8cc7c6974b28ca29ec945e789fc9bbdd099bf1f5ffabbc4bf46d42a40ecb95"
+  },
+  {
+   "name": "admin params example",
+   "input": "{\"approval_policy\":\"native_only\",\"pinned\":true,\"pr_tracking\":false}",
+   "canonical": "{\"approval_policy\":\"native_only\",\"pinned\":true,\"pr_tracking\":false}",
+   "sha256": "sha256:82a7c6f837e670e5d48e72e6e9c6cd68756ed6020ff0bdd5bfc82d1717cfe4bf"
+  },
+  {
+   "name": "array order is preserved",
+   "input": "[3,1,2,{\"b\":1,\"a\":2}]",
+   "canonical": "[3,1,2,{\"a\":2,\"b\":1}]",
+   "sha256": "sha256:5e21d54df1a71703f6f25216ff0c5dbd78bca73255f936a50c0128cb5e801c5b"
+  },
+  {
+   "name": "deep key order with unicode keys",
+   "input": "{\"日本\":1,\"abc\":2,\"Ω\":3}",
+   "canonical": "{\"abc\":2,\"Ω\":3,\"日本\":1}",
+   "sha256": "sha256:6d5c5c23b357bf254959b47d1f87f9ac5107ce02380310227ef92aef07b42816"
+  }
+ ],
+ "errors": [
+  {
+   "name": "duplicate key",
+   "input": "{\"a\":1,\"a\":2}"
+  },
+  {
+   "name": "duplicate nested",
+   "input": "{\"x\":{\"k\":1,\"k\":2}}"
+  },
+  {
+   "name": "trailing data",
+   "input": "{} {}"
+  },
+  {
+   "name": "not json",
+   "input": "nope"
+  },
+  {
+   "name": "unterminated",
+   "input": "{\"a\":"
+  },
+  {
+   "name": "empty",
+   "input": ""
+  }
+ ]
+}
