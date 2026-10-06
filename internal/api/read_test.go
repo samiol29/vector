@@ -274,7 +274,7 @@ func TestOfferedKinds(t *testing.T) {
 		}
 	}
 	mk("Rbash", "Bash", "default", "")
-	mk("Rrules", "Bash", "default", `[{"type":"addRules","rules":[{"toolName":"Bash"}]}]`)
+	mk("Rrules", "Bash", "default", `[{"type":"addRules","behavior":"allow","rules":[{"toolName":"Bash"}]}]`)
 	mk("Redit", "Edit", "default", "")
 	mk("Reditplan", "Edit", "plan", "")
 	mk("Rmode", "Bash", "default", `[{"type":"setMode","mode":"bypassPermissions"}]`)

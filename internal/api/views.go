@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/samiol29/vector/internal/arbiter"
 	"github.com/samiol29/vector/internal/auth/devicekey"
 	"github.com/samiol29/vector/internal/contract"
 	"github.com/samiol29/vector/internal/store"
@@ -260,52 +261,9 @@ func (v *views) projectView(p store.Project) (contract.Project, error) {
 
 // ---------------------------------------------------------------- permissions
 
-func isEditTool(name string) bool {
-	switch name {
-	case "Edit", "MultiEdit", "Write", "NotebookEdit":
-		return true
-	}
-	return false
-}
-
-func hasAddRules(suggestions *string) bool {
-	if suggestions == nil {
-		return false
-	}
-	var list []struct {
-		Type string `json:"type"`
-	}
-	if json.Unmarshal([]byte(*suggestions), &list) != nil {
-		return false
-	}
-	for _, s := range list {
-		if s.Type == "addRules" {
-			return true
-		}
-	}
-	return false
-}
-
-// offered lists the decision kinds the app may show for a pending request (§7.3.1): session rules only when the request
-// itself carries an addRules suggestion; Accept Edits only in `default` mode for an edit-type tool.
-func offered(r store.PermissionRequest) []contract.DecisionKind {
-	out := []contract.DecisionKind{}
-	if r.State != contract.PermissionStatePending {
-		return out
-	}
-	out = append(out, contract.DecisionKindDeny, contract.DecisionKindDenyInterrupt, contract.DecisionKindAllowOnce)
-	if hasAddRules(r.Suggestions) {
-		out = append(out, contract.DecisionKindAllowSessionRule)
-	}
-	if r.ModeAtRequest != nil && *r.ModeAtRequest == string(contract.PermissionModeDefault) && isEditTool(r.ToolName) {
-		out = append(out, contract.DecisionKindAllowAcceptEdits)
-	}
-	return out
-}
-
 func (v *views) permission(r store.PermissionRequest) contract.Permission {
 	p := contract.Permission{ID: r.ID, SessionID: r.SessionID, AgentID: r.AgentID, ToolName: r.ToolName, InputSummary: json.RawMessage(r.InputSummary), InputHash: r.InputHash,
-		Offered: offered(r), RiskFlags: []string{}, State: r.State, HoldSeconds: r.HoldSeconds, RequestedAt: contract.FromMillis(r.RequestedAt),
+		Offered: arbiter.Offered(r), RiskFlags: []string{}, State: r.State, HoldSeconds: r.HoldSeconds, RequestedAt: contract.FromMillis(r.RequestedAt),
 		ExpiresAt: contract.FromMillis(r.ExpiresAt), ReleaseReason: r.ReleaseReason, ResolvedAt: ms(r.ResolvedAt), Outcome: r.Outcome}
 	if len(p.InputSummary) == 0 {
 		p.InputSummary = json.RawMessage(`{}`)

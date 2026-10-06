@@ -301,12 +301,16 @@ func TestDecisionRace(t *testing.T) {
 	var codes [n]int
 	var wg sync.WaitGroup
 	start := make(chan struct{})
+	phoneChallenges := make([]string, n)
+	for i := range phones {
+		phoneChallenges[i] = phones[i].challengeFor("R1") // all challenges are issued while the request is still pending
+	}
 	for i := 0; i < n; i++ {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
 			ph := phones[i]
-			ch := ph.challengeFor("R1")
+			ch := phoneChallenges[i]
 			<-start
 			codes[i] = ph.decide("R1", decOpts{challenge: ch}).Code
 		}(i)

@@ -1,10 +1,12 @@
 package api
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/samiol29/vector/internal/contract"
 	"github.com/samiol29/vector/internal/events"
+	"github.com/samiol29/vector/internal/store"
 )
 
 // emit publishes a daemon event best-effort: an event that cannot be stored must never fail the request that caused it.
@@ -109,4 +111,23 @@ func (s *Server) route(deviceID string) contract.AlertRoute {
 		return contract.AlertRouteForeground
 	}
 	return contract.AlertRouteNone
+}
+
+// Deliverable implements arbiter.Routes (§7.2): is there a device with the approve scope, an unrevoked approval key and
+// an alert route other than `none`? Request holds depend on it, so a daemon with no reachable phone never holds.
+func (s *Server) Deliverable(ctx context.Context) bool {
+	q := s.st.Read()
+	devs, err := store.Devices.List(ctx, q)
+	if err != nil {
+		return false
+	}
+	for _, d := range devs {
+		if !d.Active() || !d.HasScope(contract.ScopeApprove) || s.route(d.ID) == contract.AlertRouteNone {
+			continue
+		}
+		if _, err := store.DeviceKeys.Active(ctx, q, d.ID, contract.KeyPurposeApproval); err == nil {
+			return true
+		}
+	}
+	return false
 }

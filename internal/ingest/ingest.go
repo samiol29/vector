@@ -45,6 +45,10 @@ type ToolEvents interface {
 	OnToolEvent(ctx context.Context, tx *sql.Tx, ev ToolEvent) error
 }
 
+// ToolEventsCommitted is optionally implemented by ToolEvents: AfterCommit runs once a batch containing tool events
+// has committed (never for a rolled-back batch), so the arbiter can wake held requests only when its writes are visible.
+type ToolEventsCommitted interface{ AfterCommit() }
+
 // Config wires a Pipeline.
 type Config struct {
 	Store       *store.Store
@@ -236,6 +240,9 @@ collect:
 		}
 		return nil // per-frame failures were rolled back to their savepoint; the rest commits
 	})
+	if tc, ok := p.cfg.ToolEvents.(ToolEventsCommitted); ok && werr == nil {
+		tc.AfterCommit()
+	}
 	for i, it := range batch {
 		err := errs[i]
 		if werr != nil {
