@@ -3322,6 +3322,22 @@
     "target"
    ]
   },
+  "AdminActionRequest": {
+   "type": "object",
+   "description": "Signed body of an admin call whose parameters are fixed by its URL (DELETE /devices/{id}): the vector.admin statement (base64url) and its signature (base64 DER).",
+   "properties": {
+    "statement": {
+     "type": "string"
+    },
+    "signature": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "statement",
+    "signature"
+   ]
+  },
   "PushAPNsRequest": {
    "type": "object",
    "description": "",

@@ -254,3 +254,10 @@ func (rawHook) DeleteBeyond(ctx context.Context, q Querier, keep, batch int) (in
 	}
 	return res.RowsAffected()
 }
+
+// CountTypeSince counts stored events of one type received at or after sinceMs (health: parse errors in the last 24 h).
+func (eventsRepo) CountTypeSince(ctx context.Context, q Querier, typ string, sinceMs int64) (int, error) {
+	var n int
+	err := q.QueryRowContext(ctx, `SELECT count(*) FROM events WHERE type=? AND received_at>=?`, typ, sinceMs).Scan(&n)
+	return n, err
+}

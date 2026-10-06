@@ -116,6 +116,8 @@ type Verified struct {
 	Challenge store.Challenge
 	Request   store.PermissionRequest
 	Note      *string
+	// IdempotencyKey is the request's Idempotency-Key; the arbiter stores it on the decision row.
+	IdempotencyKey string
 	// Replay is true when the Idempotency-Key was seen before with the same body; Prior is the original row and
 	// apply is not invoked.
 	Replay bool
@@ -145,12 +147,13 @@ func allowKind(k contract.DecisionKind) bool {
 func (s *Service) Decide(ctx context.Context, in DecisionInput, apply ApplyDecision) (Verified, error) {
 	var out Verified
 	a := auditEntry{actor: "device", deviceID: in.Principal.DeviceID, action: "permission.decision", target: in.RequestID, origin: in.Origin}
-	err := s.run(ctx, a, func(ctx context.Context, tx *sql.Tx) *Error {
+	err := s.run(ctx, &a, func(ctx context.Context, tx *sql.Tx) *Error {
 		now := s.now()
 		raw, err := devicekey.DecodeStatementB64URL(in.Statement)
 		if err != nil {
 			return fail(http.StatusUnprocessableEntity, contract.ErrorCodeInvalid, "statement is not base64url")
 		}
+		a.detail = merge(a.detail, signedDetail(raw, in.Signature))
 		st, err := devicekey.ParseDecisionStatement(raw)
 		if err != nil {
 			return fail(http.StatusUnprocessableEntity, contract.ErrorCodeInvalid, err.Error())
@@ -217,14 +220,14 @@ func (s *Service) Decide(ctx context.Context, in DecisionInput, apply ApplyDecis
 		if e := checkNote(st, in.Note); e != nil {
 			return e
 		}
-		v := Verified{Statement: st, Raw: raw, Sig: sig, Key: key, Challenge: ch, Request: req, Note: in.Note}
+		v := Verified{Statement: st, Raw: raw, Sig: sig, Key: key, Challenge: ch, Request: req, Note: in.Note, IdempotencyKey: in.IdempotencyKey}
 		// only now the arbiter's compare-and-set (409 if already resolved)
 		if e := apply(ctx, tx, v); e != nil {
 			return e
 		}
 		_ = store.DeviceKeys.Touch(ctx, tx, key.ID, now.UnixMilli())
 		if err := s.writeAudit(ctx, tx, auditEntry{actor: "device", deviceID: st.DeviceID, action: "permission.decision", target: in.RequestID, origin: in.Origin,
-			detail: map[string]any{"kind": string(st.Kind), "key": string(st.Key), "tool": req.ToolName}}, "ok"); err != nil {
+			detail: merge(a.detail, map[string]any{"kind": string(st.Kind), "key": string(st.Key), "tool": req.ToolName})}, "ok"); err != nil {
 			return internal(err)
 		}
 		out = v
@@ -296,12 +299,13 @@ type ApplyAdmin func(ctx context.Context, tx *sql.Tx, v AdminVerified) *Error
 // Admin verifies a vector.admin statement (approval key only) and runs apply in the same job.
 func (s *Service) Admin(ctx context.Context, in AdminInput, apply ApplyAdmin) error {
 	a := auditEntry{actor: "device", deviceID: in.Principal.DeviceID, action: "admin." + in.Action, target: in.Target, origin: in.Origin}
-	return s.run(ctx, a, func(ctx context.Context, tx *sql.Tx) *Error {
+	return s.run(ctx, &a, func(ctx context.Context, tx *sql.Tx) *Error {
 		now := s.now()
 		raw, err := devicekey.DecodeStatementB64URL(in.Statement)
 		if err != nil {
 			return fail(http.StatusUnprocessableEntity, contract.ErrorCodeInvalid, "statement is not base64url")
 		}
+		a.detail = merge(a.detail, signedDetail(raw, in.Signature))
 		st, err := devicekey.ParseAdminStatement(raw)
 		if err != nil {
 			return fail(http.StatusUnprocessableEntity, contract.ErrorCodeInvalid, err.Error())
@@ -341,7 +345,7 @@ func (s *Service) Admin(ctx context.Context, in AdminInput, apply ApplyAdmin) er
 		}
 		_ = store.DeviceKeys.Touch(ctx, tx, key.ID, now.UnixMilli())
 		if err := s.writeAudit(ctx, tx, auditEntry{actor: "device", deviceID: st.DeviceID, action: "admin." + in.Action, target: in.Target, origin: in.Origin,
-			detail: map[string]any{"params_sha256": st.ParamsSHA256}}, "ok"); err != nil {
+			detail: merge(a.detail, map[string]any{"params_sha256": st.ParamsSHA256, "key": string(contract.KeyPurposeApproval)})}, "ok"); err != nil {
 			return internal(err)
 		}
 		return nil
@@ -354,7 +358,7 @@ func (s *Service) Admin(ctx context.Context, in AdminInput, apply ApplyAdmin) er
 // the code was issued for; the new key must be biometry-gated and prove possession.
 func (s *Service) RekeyApproval(ctx context.Context, p tokens.Principal, req contract.RekeyRequest, origin Origin) error {
 	a := auditEntry{actor: "device", deviceID: p.DeviceID, action: "auth.rekey_approval", origin: origin}
-	return s.run(ctx, a, func(ctx context.Context, tx *sql.Tx) *Error {
+	return s.run(ctx, &a, func(ctx context.Context, tx *sql.Tx) *Error {
 		now := s.now()
 		code, ok := NormalizeCode(req.Code)
 		if !ok {

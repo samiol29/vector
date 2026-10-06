@@ -48,7 +48,9 @@ Internal errors (`500`) abort the whole job and are not audited as auth results.
   the request's parameters, so key order and whitespace do not matter.
 * **Push key** (32 bytes) is generated at pairing and handed to a `SecretStore`; the daemon will use the macOS Keychain (Phase 13),
   tests use `MemSecrets`. Revocation deletes it.
-* Events `device.paired` / `device.revoked` / `device.approval_rekeyed` are emitted by the API layer after these calls return (Phase 7).
+* Events `device.paired` / `device.revoked` / `device.approval_rekeyed` (and `device.signature_rejected` for rejected decisions) are emitted by the API layer after these calls return (Phase 7, `docs/api.md` §8).
+* `Verified.IdempotencyKey` carries the request's `Idempotency-Key` so the arbiter can store it on the decision row; `Service.RecordAttempt` audits requests the API refused before any auth operation ran.
+* The signed statement and signature are written to the audit `detail` for rejected attempts as well as accepted ones (§7.6).
 
 ## Revocation
 

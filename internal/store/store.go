@@ -292,3 +292,7 @@ func (s *Store) Close() error {
 	rerr := s.r.Close()
 	return errors.Join(werr, rerr)
 }
+
+// ErrDegraded is the writer's "database unavailable" error, re-exported so the API can answer 503 (§15) without
+// importing the writer package.
+var ErrDegraded = writer.ErrDegraded

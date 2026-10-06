@@ -5092,6 +5092,34 @@ public struct AdminChallengeRequest: Hashable, Sendable, Codable {
     }
 }
 
+/// Signed body of an admin call whose parameters are fixed by its URL (DELETE /devices/{id}): the vector.admin statement (base64url) and its signature (base64 DER).
+public struct AdminActionRequest: Hashable, Sendable, Codable {
+    public var statement: String
+    public var signature: String
+
+    public init(statement: String, signature: String) {
+        self.statement = statement
+        self.signature = signature
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case statement = "statement"
+        case signature = "signature"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        statement = try box.decode(String.self, forKey: .statement)
+        signature = try box.decode(String.self, forKey: .signature)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var box = encoder.container(keyedBy: CodingKeys.self)
+        try box.encode(statement, forKey: .statement)
+        try box.encode(signature, forKey: .signature)
+    }
+}
+
 public struct PushAPNsRequest: Hashable, Sendable, Codable {
     public var kind: PushKind
     public var token: String
@@ -5809,6 +5837,7 @@ public enum ContractRegistry {
         "PrivacySettings": { try VectorCoding.encoder.encode(try VectorCoding.decoder.decode(PrivacySettings.self, from: $0)) },
         "PrivacySettingsRequest": { try VectorCoding.encoder.encode(try VectorCoding.decoder.decode(PrivacySettingsRequest.self, from: $0)) },
         "AdminChallengeRequest": { try VectorCoding.encoder.encode(try VectorCoding.decoder.decode(AdminChallengeRequest.self, from: $0)) },
+        "AdminActionRequest": { try VectorCoding.encoder.encode(try VectorCoding.decoder.decode(AdminActionRequest.self, from: $0)) },
         "PushAPNsRequest": { try VectorCoding.encoder.encode(try VectorCoding.decoder.decode(PushAPNsRequest.self, from: $0)) },
         "PushLiveActivityRequest": { try VectorCoding.encoder.encode(try VectorCoding.decoder.decode(PushLiveActivityRequest.self, from: $0)) },
         "Capabilities": { try VectorCoding.encoder.encode(try VectorCoding.decoder.decode(Capabilities.self, from: $0)) },

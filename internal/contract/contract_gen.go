@@ -1505,6 +1505,12 @@ type AdminChallengeRequest struct {
 	Target string `json:"target"`
 }
 
+// AdminActionRequest: Signed body of an admin call whose parameters are fixed by its URL (DELETE /devices/{id}): the vector.admin statement (base64url) and its signature (base64 DER).
+type AdminActionRequest struct {
+	Statement string `json:"statement"`
+	Signature string `json:"signature"`
+}
+
 type PushAPNsRequest struct {
 	Kind        PushKind        `json:"kind"`
 	Token       string          `json:"token"`
@@ -1794,6 +1800,7 @@ var Types = map[string]reflect.Type{
 	"PrivacySettings":           reflect.TypeOf(PrivacySettings{}),
 	"PrivacySettingsRequest":    reflect.TypeOf(PrivacySettingsRequest{}),
 	"AdminChallengeRequest":     reflect.TypeOf(AdminChallengeRequest{}),
+	"AdminActionRequest":        reflect.TypeOf(AdminActionRequest{}),
 	"PushAPNsRequest":           reflect.TypeOf(PushAPNsRequest{}),
 	"PushLiveActivityRequest":   reflect.TypeOf(PushLiveActivityRequest{}),
 	"Capabilities":              reflect.TypeOf(Capabilities{}),

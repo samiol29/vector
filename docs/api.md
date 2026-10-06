@@ -5,7 +5,7 @@ Source of truth for the iPhone app and every other client. Normative design: `do
 ## 1. Conventions
 
 - Base URL `https://<mac>.<tailnet>.ts.net/api/v1`; the daemon itself listens on `127.0.0.1:7317` only and is reached through `tailscale serve`. No cookies.
-- JSON, UTF-8, `snake_case` keys. Request bodies are limited to 64 KiB.
+- JSON, UTF-8, `snake_case` keys. Request bodies are limited to 64 KiB (`413`, code `bad_request`, when exceeded; the spec's error table has no 413 row, and the code stays inside the closed `ErrorCode` set). Handlers time out after 15 s; only `/stream` is long-lived.
 - **Timestamps** are strings, always UTC with millisecond precision: `2026-10-05T08:41:02.113Z`. Decoders must also accept RFC 3339 without fractions or with an offset. Storage uses unix milliseconds; the wire never does, except `issued_at` in signed statements (unix **seconds**).
 - **Unknown keys are ignored. Unknown enum values must be tolerated** (the Swift enums carry an `unrecognized(String)` case). Unknown event `type`s are ignored.
 - **Arrays are never null**: an empty list is `[]`. Optional members are omitted, not sent as `null`, unless the schema marks them nullable and required.
@@ -80,7 +80,9 @@ Public keys are base64 of the 65-byte X9.63 uncompressed point; signatures are b
 | `POST`/`DELETE /push/live-activity` | observe | none | `PushLiveActivityRequest` → `Ack` (route `apns` only) |
 | `PUT /push/capabilities` | observe | none | `Capabilities` → `Ack`; the daemon derives the alert route from it (§0.1) |
 | `GET /devices` | admin | none | → `DeviceList` |
-| `DELETE /devices/{id}` | admin | approval key, `vector.admin` | → `Ack` |
+| `DELETE /devices/{id}` | admin | approval key, `vector.admin` | `AdminActionRequest` (`statement`, `signature`) → `Ack` |
+
+`AdminActionRequest` is the one additive schema type Phase 7 introduced: the spec lists `DELETE /devices/{id}` as a signed action but defines no body for the statement it needs. Everything else already existed in the schema.
 
 There is no endpoint that accepts a command string, a prompt, a mode name other than the one inside `allow_accept_edits`, a file path to read, or a rule destination.
 
@@ -126,7 +128,7 @@ data: {"reason":"gap","last_seq":18232}                         (StreamReset) �
 event: auth                    access token expired mid-stream; the server then closes
 ```
 
-Read-only by construction: the handler parses no request body and dispatches no commands. At most 4 concurrent streams per device. **A sleeping Mac does not error the connection** (OBSERVED): the stream stalls and then catches up, so clients must detect staleness with a heartbeat timer (`live` < 20 s since last `hb`, `stale` at 45 s), not from transport errors. The stream is held only while the app is in the foreground.
+Read-only by construction: the handler parses no request body and dispatches no commands. At most 4 concurrent streams per device (a fifth gets `429 rate_limited` with `Retry-After`). **A sleeping Mac does not error the connection** (OBSERVED): the stream stalls and then catches up, so clients must detect staleness with a heartbeat timer (`live` < 20 s since last `hb`, `stale` at 45 s), not from transport errors. The stream is held only while the app is in the foreground.
 
 ## 6. Hook ↔ daemon socket (§10.5, §5.3)
 
@@ -155,3 +157,15 @@ Only one thing ever reaches stdout: a `permission_response.output` that passes `
 - Event envelope: `schema: "vector.event/1"`; `data` shapes are versioned by type name (`tool.started.v2`).
 - Socket: `v: 1`. API: `/api/v1`; additive changes only within v1 (new optional members, new enum values, new event types).
 - Generated files are checked in; `make contracts-check` (part of `make test` and CI) fails if they are stale.
+
+## 8. Implementation notes (Phase 7, `internal/api`)
+
+**Request pipeline.** Owner check (loopback peer + `Tailscale-User-Login`, every request including unknown paths) → per-IP limits for the three public routes → 64 KiB body cap → bearer → per-device limit (60/min) → the route's scope → handler. The scope of every route lives in one table (`routes.go`); `TestRoutesMatchDocs` fails if that table and the tables above disagree, and `TestScopeMatrix` drives every route with a device holding exactly one scope. Unknown paths answer `404 not_found`, a known path with the wrong method `405` with `Allow`.
+
+**Throttling and audit of refusals.** Besides the per-device limits of §1: pairing 10/min and session 20/min per address, 30 failed bearer attempts/min per address (token guessing), challenges 10/min per device *and* per address. Every refused request (owner check, bearer, scope, rate limit) is audited (`api.owner_check`, `api.unauthorized`, `api.scope_denied`, `api.rate_limited`); writes are throttled to 120 rows/min so probing cannot grow the audit table, and the next row written carries `suppressed_before`. Decisions and admin actions are audited by `internal/auth` for accepted and rejected attempts alike, with the signed statement and signature in `detail`; `GET /audit` re-verifies those signatures against the device's stored keys on every read (`signature_status`).
+
+**Idempotency.** `POST /permissions/{id}/decision` keeps its key in `permission_decisions` (survives restarts; a replay returns the current `Permission`). `POST /checks/{check_id}/run` keeps `(device, check, key) → response` for 10 minutes in a 1024-entry in-memory cache; a restart forgets it, and the runner's own "already running" check (`409`) is the backstop.
+
+**Stream.** The broker holds no event queue. `Publish` only wakes streams; each stream reads from the database in sequence order from its own cursor (200 events per read), so ordering, resume and replay all come from one source and a subscriber can neither lose, reorder nor duplicate an event. Interpretations of §10.4: a resume cursor is honoured when every event after it is still retained (`since ≥ oldest − 1`), is current (`since ≤ last_seq`) and is at most 5000 events behind; otherwise the server sends `reset` (`reason: "gap"`) and closes, and the client refetches `GET /snapshot` and reconnects with its `last_seq`. A client that cannot accept a frame within 10 s is dropped. The token is re-validated every heartbeat and at its expiry (`event: auth`, then close); revocation, logout and shutdown close streams immediately. The daemon must call `Broker.DisconnectAll()` before `http.Server.Shutdown`, because an SSE connection never idles out.
+
+**Services that arrive in later phases.** The API is wired to them through interfaces so nothing here is stubbed: `Arbiter` (phase 9: compare-and-set and hook response; the auth service runs it inside the verification transaction), `CheckRunner` (phase 11), `Emitter` (`ingest.Emitter`), `SettingsStore` (phase 13 supplies the config-backed store; `NewMemorySettings` holds the defaults), `HealthSource` (phase 13: presence, Tailscale, Claude install, APNs), `CapabilitySink` and the `AlertRoute` hook (phase 12). With no arbiter or runner configured the corresponding routes answer `503 unavailable`; they never pretend to act.

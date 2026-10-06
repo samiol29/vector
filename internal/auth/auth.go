@@ -12,6 +12,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -139,7 +140,7 @@ func (s *Service) writeAudit(ctx context.Context, q store.Querier, a auditEntry,
 
 // run executes fn in one writer job. fn's writes happen under a savepoint: an *Error rolls them back and the failure
 // is audited; success is audited by fn itself (it knows the detail). Non-*Error errors abort the whole job.
-func (s *Service) run(ctx context.Context, a auditEntry, fn func(ctx context.Context, tx *sql.Tx) *Error) error {
+func (s *Service) run(ctx context.Context, a *auditEntry, fn func(ctx context.Context, tx *sql.Tx) *Error) error {
 	var authErr *Error
 	err := s.st.WriteNow(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `SAVEPOINT auth_op`); err != nil {
@@ -157,7 +158,7 @@ func (s *Service) run(ctx context.Context, a auditEntry, fn func(ctx context.Con
 				return e
 			}
 			a.detail = merge(a.detail, map[string]any{"code": string(e.Code), "reason": e.Message})
-			return s.writeAudit(ctx, tx, a, auditResult(e))
+			return s.writeAudit(ctx, tx, *a, auditResult(e))
 		}
 		_, err := tx.ExecContext(ctx, `RELEASE auth_op`)
 		return err
@@ -323,7 +324,7 @@ func checkText(name, v string, max int) *Error {
 func (s *Service) Pair(ctx context.Context, req contract.PairRequest, origin Origin) (contract.PairResponse, error) {
 	var resp contract.PairResponse
 	a := auditEntry{actor: "device", action: "auth.pair", origin: origin}
-	err := s.run(ctx, a, func(ctx context.Context, tx *sql.Tx) *Error {
+	err := s.run(ctx, &a, func(ctx context.Context, tx *sql.Tx) *Error {
 		now := s.now()
 		code, ok := NormalizeCode(req.Code)
 		if !ok {
@@ -433,7 +434,7 @@ func (s *Service) IssueChallenge(ctx context.Context, deviceID string, purpose c
 func (s *Service) Session(ctx context.Context, req contract.SessionRequest, origin Origin) (contract.SessionResponse, error) {
 	var resp contract.SessionResponse
 	a := auditEntry{actor: "device", deviceID: req.DeviceID, action: "auth.session", origin: origin}
-	err := s.run(ctx, a, func(ctx context.Context, tx *sql.Tx) *Error {
+	err := s.run(ctx, &a, func(ctx context.Context, tx *sql.Tx) *Error {
 		now := s.now()
 		d, err := store.Devices.Get(ctx, tx, req.DeviceID)
 		if err != nil || !d.Active() {
@@ -469,4 +470,38 @@ func (s *Service) Session(ctx context.Context, req contract.SessionRequest, orig
 		return nil
 	})
 	return resp, err
+}
+
+// signedDetail is the audit form of a signed statement (§7.6): the exact bytes (base64url) and the signature, kept for
+// accepted and rejected attempts alike so `vector audit verify` and the app's Audit screen can re-check them.
+func signedDetail(raw []byte, sig string) map[string]any {
+	if len(sig) > 512 {
+		sig = sig[:512]
+	}
+	if len(raw) > 4096 {
+		raw = raw[:4096]
+	}
+	return map[string]any{"statement": base64.RawURLEncoding.EncodeToString(raw), "signature": sig}
+}
+
+// Attempt is a security-relevant request the API refused before any auth operation ran (owner check, bearer, scope,
+// rate limit). It is audited so probing of the daemon leaves a trace.
+type Attempt struct {
+	DeviceID string
+	Action   string // e.g. "api.denied"
+	Target   string // method and route pattern
+	Result   string // denied | rate_limited
+	Detail   map[string]any
+	Origin   Origin
+}
+
+// RecordAttempt writes one audit row for a refused request. Callers throttle it; it never fails the request.
+func (s *Service) RecordAttempt(ctx context.Context, at Attempt) error {
+	return s.st.Write(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		actor := "daemon"
+		if at.DeviceID != "" {
+			actor = "device"
+		}
+		return s.writeAudit(ctx, tx, auditEntry{actor: actor, deviceID: at.DeviceID, action: at.Action, target: at.Target, detail: at.Detail, origin: at.Origin}, at.Result)
+	})
 }
