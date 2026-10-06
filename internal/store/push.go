@@ -313,3 +313,12 @@ func (notifications) DeleteBefore(ctx context.Context, q Querier, beforeMs int64
 	}
 	return res.RowsAffected()
 }
+
+// LastEnded returns the device's most recently ended activity (to honour "dismissed this away episode", §13.3).
+func (liveActivities) LastEnded(ctx context.Context, q Querier, deviceID string) (LiveActivity, error) {
+	a, err := scanLA(q.QueryRowContext(ctx, `SELECT `+laCols+` FROM live_activities WHERE device_id=? AND state='ended' ORDER BY ended_at DESC LIMIT 1`, deviceID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return a, ErrNotFound
+	}
+	return a, err
+}

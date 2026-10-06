@@ -1,0 +1,64 @@
+{
+  "description": "AES-256-GCM, AAD = vector-push-v1|\u003cdevice_id\u003e; envelope n = base64 nonce, c = base64 ciphertext||tag",
+  "vectors": [
+    {
+      "name": "permission_needed",
+      "key_hex": "4242424242424242424242424242424242424242424242424242424242424242",
+      "device_id": "01JB0000000000000000000001",
+      "plaintext": {
+        "k": "permission_needed",
+        "t": "Permission needed · MIL",
+        "b": "Bash: npm install zod",
+        "counts": {
+          "working": 1,
+          "awaiting": 1
+        },
+        "u": "vector://permissions/01JA9Z6Q0Y6S8M3K2B1V7T4XQH",
+        "rid": "01JA9Z6Q0Y6S8M3K2B1V7T4XQH"
+      },
+      "envelope": {
+        "v": 1,
+        "n": "AQEBAQEBAQEBAQEB",
+        "c": "VovdJa528aitO4C/lH7UpfXtmabpybMhZH5EKihkpbAdsxxAA3COqabYSLh1Bjfc/VPA5wrQ6mA7FyjUYABQ0ybdAizGkCNfe7SM6RdaiRTepN92E0TL1BUwwCSqIv0IzppNWttt7oM2cYDU+lmkswT/CQ1G5TGZoDCoNPzVAZOByxe5hKz0sNWAGcjWuDD/XJyKk1JtTrkgY6AV+7PqPrN9lwtbyn2v4mbQbRE9X0XPs3KTwqNuLKPZvuowRI8gCqmSa9ijJDV39cnGKTlMasWU7UOr/dUg+EUS3Md4BW65"
+      }
+    },
+    {
+      "name": "redacted_body",
+      "key_hex": "4242424242424242424242424242424242424242424242424242424242424242",
+      "device_id": "01JB0000000000000000000001",
+      "plaintext": {
+        "k": "turn_failed",
+        "t": "Turn failed",
+        "b": "MIL",
+        "counts": {
+          "working": 0,
+          "awaiting": 0
+        }
+      },
+      "envelope": {
+        "v": 1,
+        "n": "AgICAgICAgICAgIC",
+        "c": "icdtIObeI/bfxMxXq4/fmqs8Pef/i1fzU+ZrKJ34CUy9Y+4vPIu6c+mN4/aVgQc6OxL7KK5JakADdX9Fejn2BofpxTBNLDkZm/8QCAXSOyvxd0Qp/lxHHa6tAQxOOIARkh1w"
+      }
+    },
+    {
+      "name": "unicode",
+      "key_hex": "4242424242424242424242424242424242424242424242424242424242424242",
+      "device_id": "01JB0000000000000000000002",
+      "plaintext": {
+        "k": "check_failed",
+        "t": "Check failed · Ünï",
+        "b": "日本語 test failed",
+        "counts": {
+          "working": 2,
+          "awaiting": 0
+        }
+      },
+      "envelope": {
+        "v": 1,
+        "n": "AwMDAwMDAwMDAwMD",
+        "c": "qk5ZMuYoUNLOB1JqGOViA6NwJ+5hVnGWGgmdf7z5kn/TdWD325pInPAvhcgkvUQU5KA30iFhHdIPZCNHDxfCQbctJMh6ErlqYvPaYnud0KQw186Gqjf/OfHSSzYv+G1PGmG1KKNMc5oV16hRbVY+WmQe/b/BPFkGMfx90Fl/5I4="
+      }
+    }
+  ]
+}
