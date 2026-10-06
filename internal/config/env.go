@@ -17,7 +17,7 @@ type Paths struct {
 	Spool    string
 	Logs     string
 	Settings string // phone-edited settings overlay
-	Secrets  string // per-device push keys until the Keychain wrapper lands (phase 14)
+	Secrets  string // the pre-Keychain plaintext push-key directory; `vector install` migrates it into the Keychain and removes it
 }
 
 // Env is the environment lookup (os.Getenv in production).

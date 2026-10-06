@@ -39,6 +39,10 @@ type Tailscale struct {
 	Serve    contract.ServeState
 	Funnel   bool
 	MagicDNS string
+	// State and Detail, when set, replace the state derived from Serve: the probe knows more than the three Serve
+	// values (a disconnected tailnet, a missing certificate, an unusable service). Detail is a short fixed phrase.
+	State  contract.ComponentState
+	Detail string
 }
 
 // Deps are the daemon facts a report needs. Every function is optional: a missing probe reports the component as
@@ -146,6 +150,8 @@ func (r *Reporter) Fill(ctx context.Context, h *contract.Health) {
 			h.Tailscale.Magicdns = &m
 		}
 		switch {
+		case t.State != "":
+			comps["tailscale"] = comp(t.State, t.Detail)
 		case t.Funnel:
 			comps["tailscale"] = comp(contract.ComponentStateUnavailable, "Funnel is on: the daemon must never be public")
 		case t.Serve == contract.ServeStateOk:

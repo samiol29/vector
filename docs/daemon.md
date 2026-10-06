@@ -30,3 +30,12 @@ SIGHUP reloads the configuration (`docs/config.md`); SIGINT/SIGTERM shut down.
 ## Deferred (phase 14)
 
 launchd, install/uninstall and settings merge, `vector pair|rekey|revoke|doctor|audit|checks reload` as commands, Tailscale Serve deployment and its probe, the Keychain wrapper and `vector apns import`. The daemon exposes the functions they call (`Auth()`, `Reload`, `audit.Export`, `audit.Verify*`).
+
+## Phase 14 additions
+
+- One daemon per data directory: `<home>/vector.lock` is held with `flock` for the daemon's whole life (a crash never leaves it stale).
+  A second `vector daemon` exits 3 before touching the database.
+- Secrets come from an injected `auth.SecretStore`; `vector daemon` passes the macOS Keychain. APNs provider keys are read from it
+  (`apns/<env>/<keyid>`) and re-read on SIGHUP.
+- Tailscale health is probed through `internal/platform/darwin` (cached 15 s, 4 s per call) and can only change the `tailscale` component.
+- See `docs/cli.md` for the commands.

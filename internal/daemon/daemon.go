@@ -45,6 +45,7 @@ import (
 	"github.com/samiol29/vector/internal/liveactivity"
 	"github.com/samiol29/vector/internal/notify"
 	"github.com/samiol29/vector/internal/presence"
+	"github.com/samiol29/vector/internal/runlock"
 	"github.com/samiol29/vector/internal/sessions"
 	"github.com/samiol29/vector/internal/store"
 )
@@ -61,11 +62,12 @@ type Options struct {
 	LoginEnv       []string                  // default: captured from `/bin/zsh -lc env` (falls back to PATH/HOME)
 	Inspector      sessions.ProcessInspector // default: kill(pid,0) + kinfo_proc start time
 	Tailscale      func(context.Context) health.Tailscale
-	APNsKeys       apns.KeySource // default: none imported (the Keychain import arrives with the installer)
-	ClaudeSettings string         // default ~/.claude/settings.json
-	ClaudeProjects string         // default ~/.claude/projects (names and mtimes only, §1)
-	ListenOverride string         // tests: "127.0.0.1:0"
-	HTTPShutdown   time.Duration  // default 10 s
+	Secrets        auth.SecretStore // required: the macOS Keychain in production (never a plaintext file)
+	APNsKeys       apns.KeySource   // default: the provider keys config.toml names, read from Secrets
+	ClaudeSettings string           // default ~/.claude/settings.json
+	ClaudeProjects string           // default ~/.claude/projects (names and mtimes only, §1)
+	ListenOverride string           // tests: "127.0.0.1:0"
+	HTTPShutdown   time.Duration    // default 10 s
 }
 
 // Daemon is the composed process.
@@ -77,7 +79,8 @@ type Daemon struct {
 	cfgM  *config.Manager
 
 	st       *store.Store
-	secrets  auth.FileSecrets
+	secrets  auth.SecretStore
+	lock     *runlock.Lock
 	authSvc  *auth.Service
 	audit    audit.Writer
 	broker   *api.Broker
@@ -94,6 +97,7 @@ type Daemon struct {
 	pipe     *ingest.Pipeline
 	apiSrv   *api.Server
 	apnsC    *apns.Client
+	apnsKeys *apns.StoreKeys
 	rep      *health.Reporter
 	settings *config.Settings
 
@@ -129,6 +133,9 @@ func New(opts Options) (*Daemon, error) {
 	if opts.HTTPShutdown <= 0 {
 		opts.HTTPShutdown = 10 * time.Second
 	}
+	if opts.Secrets == nil {
+		return nil, errors.New("daemon: no secret store configured")
+	}
 	d := &Daemon{opts: opts, log: opts.Logger, laKick: make(chan struct{}, 1)}
 	var err error
 	if d.paths, err = config.ResolvePaths(opts.Env); err != nil {
@@ -152,16 +159,21 @@ func New(opts Options) (*Daemon, error) {
 			return nil, fmt.Errorf("daemon: %w", err)
 		}
 	}
+	if d.lock, err = runlock.Acquire(d.paths.Home); err != nil {
+		return nil, fmt.Errorf("daemon: %w", err)
+	}
 	d.startedAt = time.Now()
 	d.runID = events.NewID(d.startedAt)
 	d.settings = config.NewSettings(d.cfgM, d.paths.Settings)
-	d.secrets = auth.FileSecrets{Dir: d.paths.Secrets}
+	d.secrets = opts.Secrets
 
 	if d.st, err = store.Open(context.Background(), store.Options{Path: d.paths.DB}); err != nil {
+		d.lock.Release()
 		return nil, fmt.Errorf("daemon: open store: %w", err)
 	}
 	if err := d.build(cfg); err != nil {
 		_ = d.st.Close()
+		d.lock.Release()
 		return nil, err
 	}
 	return d, nil
@@ -264,6 +276,16 @@ func (d *Daemon) build(cfg *config.Config) error {
 	// APNs: dormant unless [apns] is configured; a key is never required to start
 	if cfg.APNs != nil {
 		keys := o.APNsKeys
+		if keys == nil {
+			d.apnsKeys = &apns.StoreKeys{Secrets: d.secrets, Identity: func() (apns.Identity, bool) {
+				a := d.cur().APNs
+				if a == nil {
+					return apns.Identity{}, false
+				}
+				return apns.Identity{TeamID: a.TeamID, ProductionKeyID: a.ProductionKeyID, SandboxKeyID: a.SandboxKeyID}, true
+			}}
+			keys = d.apnsKeys
+		}
 		d.apnsC = apns.New(apns.Config{Keys: keys, URL: apns.FakeURL(o.Env)})
 	}
 	var sender interface {

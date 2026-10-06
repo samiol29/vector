@@ -223,6 +223,7 @@ func (d *Daemon) shutdownLocked(ctx context.Context) error {
 		}
 	}
 	keep(d.st.Close())
+	d.lock.Release()
 	return first
 }
 
@@ -237,6 +238,7 @@ func ignoreClosed(err error) error {
 // is audited and shown in health.
 func (d *Daemon) Reload(ctx context.Context) error {
 	err := d.cfgM.Reload()
+	d.refreshAPNsKeys() // `vector apns import` signals this too: a replaced key must take effect without a restart
 	entry := audit.Entry{Actor: "daemon", Action: "config.reload", Target: d.paths.Config, Result: "ok"}
 	if err != nil {
 		entry.Result, entry.Detail = "error", map[string]any{"error": clip(err.Error(), 400)}
@@ -250,6 +252,16 @@ func (d *Daemon) Reload(ctx context.Context) error {
 		d.log.Info("configuration reloaded")
 	}
 	return err
+}
+
+func (d *Daemon) refreshAPNsKeys() {
+	if d.apnsKeys != nil {
+		d.apnsKeys.Invalidate()
+	}
+	if d.apnsC != nil {
+		d.apnsC.ResetKey(contract.PushEnvironmentProduction)
+		d.apnsC.ResetKey(contract.PushEnvironmentSandbox)
+	}
 }
 
 func clip(s string, n int) string {

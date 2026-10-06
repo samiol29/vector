@@ -38,6 +38,9 @@ type Options struct {
 	Path      string        // database file; its directory is created with mode 0700
 	ReadConns int           // read pool size, default 4
 	Writer    writer.Config // batching and degraded-state tuning
+	// NoRecovery makes a corrupt database an error instead of setting it aside. Admin tools use it so that a CLI
+	// can never rename the file out from under a running daemon.
+	NoRecovery bool
 }
 
 // Recovery describes a corrupt database that Open set aside.
@@ -57,6 +60,7 @@ type Store struct {
 	r  *sql.DB
 
 	recovered *Recovery
+	readOnly  bool
 }
 
 func dsn(path, query string) string {
@@ -81,7 +85,7 @@ func Open(ctx context.Context, opts Options) (*Store, error) {
 		return nil, fmt.Errorf("store: create data dir: %w", err)
 	}
 	s := &Store{opts: opts, path: opts.Path}
-	wdb, rec, err := openWriteDB(ctx, opts.Path)
+	wdb, rec, err := openWriteDB(ctx, opts.Path, opts.NoRecovery)
 	if err != nil {
 		return nil, err
 	}
@@ -96,13 +100,38 @@ func Open(ctx context.Context, opts Options) (*Store, error) {
 	return s, nil
 }
 
+// ErrReadOnly is returned by writes on a store opened with OpenReadOnly.
+var ErrReadOnly = errors.New("store: opened read-only")
+
+// OpenReadOnly opens an existing database for reading only: no migrations, no writer, no recovery. It is what
+// `vector status`, `doctor` and `audit` use, so they can run beside a live daemon and never change anything.
+func OpenReadOnly(path string) (*Store, error) {
+	if path == "" {
+		return nil, errors.New("store: empty path")
+	}
+	if st, err := os.Stat(path); err != nil {
+		return nil, fmt.Errorf("store: %w", err)
+	} else if st.IsDir() {
+		return nil, fmt.Errorf("store: %s is a directory", path)
+	}
+	r, err := openReadPool(path, 2)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.PingContext(context.Background()); err != nil {
+		_ = r.Close()
+		return nil, fmt.Errorf("store: %w", err)
+	}
+	return &Store{path: path, r: r, readOnly: true}, nil
+}
+
 // openWriteDB returns a migrated write connection, recovering from a corrupt file if necessary.
-func openWriteDB(ctx context.Context, path string) (*sql.DB, *Recovery, error) {
+func openWriteDB(ctx context.Context, path string, noRecovery bool) (*sql.DB, *Recovery, error) {
 	db, err := writer.OpenDB(ctx, path)
 	if err == nil {
 		return db, nil, nil
 	}
-	if !writer.IsCorrupt(err) {
+	if !writer.IsCorrupt(err) || noRecovery {
 		return nil, nil, err
 	}
 	rec, rerr := setAsideCorrupt(path, "corrupt")
@@ -195,12 +224,18 @@ func (s *Store) writerAndReader() (*writer.Writer, *sql.DB) {
 
 // Write runs fn in the batched write transaction and waits for the commit.
 func (s *Store) Write(ctx context.Context, fn func(ctx context.Context, tx *sql.Tx) error) error {
+	if s.readOnly {
+		return ErrReadOnly
+	}
 	w, _ := s.writerAndReader()
 	return w.Do(ctx, fn)
 }
 
 // WriteNow is Write without waiting for the batch window (decisions, other latency-sensitive writes).
 func (s *Store) WriteNow(ctx context.Context, fn func(ctx context.Context, tx *sql.Tx) error) error {
+	if s.readOnly {
+		return ErrReadOnly
+	}
 	w, _ := s.writerAndReader()
 	return w.DoNow(ctx, fn)
 }
@@ -213,6 +248,9 @@ func (s *Store) Read() Querier {
 
 // State reports the writer's health (degraded flag, reason, since).
 func (s *Store) State() writer.State {
+	if s.readOnly {
+		return writer.State{}
+	}
 	w, _ := s.writerAndReader()
 	return w.State()
 }
@@ -255,6 +293,9 @@ func (s *Store) Checkpoint(ctx context.Context, mode string) error {
 	default:
 		return fmt.Errorf("store: invalid checkpoint mode %q", mode)
 	}
+	if s.readOnly {
+		return ErrReadOnly
+	}
 	w, _ := s.writerAndReader()
 	return w.Exec(ctx, `PRAGMA wal_checkpoint(`+mode+`)`)
 }
@@ -264,6 +305,9 @@ func (s *Store) Checkpoint(ctx context.Context, mode string) error {
 func (s *Store) RecoverFromCorruption(ctx context.Context) (*Recovery, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.readOnly {
+		return nil, ErrReadOnly
+	}
 	_ = s.w.Close()
 	_ = s.r.Close()
 	rec, err := setAsideCorrupt(s.path, "corrupt")
@@ -288,6 +332,9 @@ func (s *Store) RecoverFromCorruption(ctx context.Context) (*Recovery, error) {
 func (s *Store) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.readOnly {
+		return s.r.Close()
+	}
 	werr := s.w.Close()
 	rerr := s.r.Close()
 	return errors.Join(werr, rerr)

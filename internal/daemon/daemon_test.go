@@ -2,7 +2,12 @@ package daemon_test
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"net"
@@ -13,7 +18,10 @@ import (
 	"time"
 
 	"github.com/samiol29/vector/internal/contract"
+	"github.com/samiol29/vector/internal/daemon"
+	"github.com/samiol29/vector/internal/health"
 	"github.com/samiol29/vector/internal/ipc"
+	"github.com/samiol29/vector/internal/runlock"
 	"github.com/samiol29/vector/internal/store"
 )
 
@@ -598,3 +606,105 @@ func TestDaemonNeverListensPubliclyOrExposesExecution(t *testing.T) {
 }
 
 var _ = errors.New
+
+// ---------------------------------------------------------------- phase 14: one daemon per data directory, secrets, keys
+
+func TestSecondDaemonIsRefusedBeforeItTouchesAnything(t *testing.T) {
+	r := newRig(t, nil)
+	d := r.start()
+	before, _ := os.ReadFile(filepath.Join(r.home, "vector.lock"))
+	_, err := r.build()
+	if !errors.Is(err, runlock.ErrHeld) {
+		t.Fatalf("second New = %v, want runlock.ErrHeld", err)
+	}
+	if after, _ := os.ReadFile(filepath.Join(r.home, "vector.lock")); string(after) != string(before) {
+		t.Fatal("the refused daemon rewrote the lock file")
+	}
+	if !d.Ready() {
+		t.Fatal("the first daemon was disturbed")
+	}
+	// after a clean stop the directory is free again, and a crash (no Shutdown) never leaves a stale lock
+	if err := d.Shutdown(bg); err != nil {
+		t.Fatal(err)
+	}
+	d2, err := r.build()
+	if err != nil {
+		t.Fatalf("restart after a clean stop: %v", err)
+	}
+	_ = d2.Shutdown(bg)
+	if runlock.Read(r.home).Running {
+		t.Fatal("lock still held after shutdown")
+	}
+}
+
+func TestDaemonRequiresASecretStore(t *testing.T) {
+	r := newRig(t, nil)
+	r.secrets = nil
+	if _, err := daemon.New(daemon.Options{Env: r.env(), Version: "test"}); err == nil || !strings.Contains(err.Error(), "secret store") {
+		t.Fatalf("%v", err)
+	}
+	if runlock.Read(r.home).Running {
+		t.Fatal("a daemon that failed to build holds the lock")
+	}
+}
+
+func TestImportedAPNsKeyIsUsedAndRefreshedOnSIGHUPReload(t *testing.T) {
+	r := newRig(t, func(r *rig) string {
+		return fmt.Sprintf("owner_login = %q\n[apns]\nteam_id = \"ABCDE12345\"\nbundle_id = \"dev.example.vector\"\nsandbox_key_id = \"KEY7654321\"\n", owner)
+	})
+	r.start()
+	p := r.pair()
+	apnsState := func() contract.ComponentState {
+		_, b := p.get("/health")
+		var h contract.Health
+		_ = json.Unmarshal(b, &h)
+		return h.Components["apns"].State
+	}
+	if s := apnsState(); s != contract.ComponentStateDegraded {
+		t.Fatalf("before the import: %s", s)
+	}
+	k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	der, _ := x509.MarshalPKCS8PrivateKey(k)
+	if err := r.secrets.Put("apns/sandbox/KEY7654321", pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.d.Reload(bg); err != nil { // what `vector apns import` triggers with SIGHUP
+		t.Fatal(err)
+	}
+	if s := apnsState(); s != contract.ComponentStateHealthy {
+		t.Fatalf("after the import and a reload the key must be in use: %s", s)
+	}
+	_, b := p.get("/health")
+	var h contract.Health
+	_ = json.Unmarshal(b, &h)
+	if h.Push.APNS.Sandbox != contract.APNsStateOk || h.Push.APNS.Production != contract.APNsStateNotConfigured {
+		t.Fatalf("%+v", h.Push.APNS)
+	}
+}
+
+func TestTailscaleProblemsNeverBreakTheLocalDaemon(t *testing.T) {
+	for name, ts := range map[string]health.Tailscale{
+		"disconnected": {Serve: contract.ServeStateNotConfigured, State: contract.ComponentStateDegraded, Detail: "Tailscale is not connected (Stopped)"},
+		"unavailable":  {Serve: contract.ServeStateError, State: contract.ComponentStateUnavailable, Detail: "tailscale is not installed"},
+	} {
+		r := newRig(t, nil)
+		r.tailscale = func(context.Context) health.Tailscale { return ts }
+		r.start()
+		p := r.pair()
+		_, b := p.get("/health")
+		var h contract.Health
+		_ = json.Unmarshal(b, &h)
+		if got := h.Components["tailscale"]; got.State != ts.State || got.Detail == nil || *got.Detail != ts.Detail {
+			t.Errorf("%s: %+v", name, got)
+		}
+		for _, c := range []string{"store", "ipc", "api", "git", "permissions"} {
+			if h.Components[c].State == contract.ComponentStateUnavailable {
+				t.Errorf("%s: %s went down with Tailscale", name, c)
+			}
+		}
+		if code, _ := p.get("/snapshot"); code != 200 {
+			t.Errorf("%s: the API stopped serving", name)
+		}
+		r.d.Shutdown(bg) //nolint:errcheck // cleanup runs again
+	}
+}

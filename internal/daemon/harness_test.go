@@ -25,9 +25,11 @@ import (
 	"time"
 
 	"github.com/samiol29/vector/internal/api"
+	"github.com/samiol29/vector/internal/auth"
 	"github.com/samiol29/vector/internal/auth/devicekey"
 	"github.com/samiol29/vector/internal/contract"
 	"github.com/samiol29/vector/internal/daemon"
+	"github.com/samiol29/vector/internal/health"
 	"github.com/samiol29/vector/internal/hookshim"
 	"github.com/samiol29/vector/internal/presence"
 	"github.com/samiol29/vector/internal/sessions"
@@ -60,6 +62,9 @@ type rig struct {
 	pres *fakePresence
 	proj string // a git repository
 	cfg  string
+
+	secrets   *auth.MemSecrets
+	tailscale func(context.Context) health.Tailscale
 }
 
 func realDir(t *testing.T) string {
@@ -93,7 +98,7 @@ func shortHome(t *testing.T) string {
 
 func newRig(t *testing.T, mutateConfig func(r *rig) string) *rig {
 	t.Helper()
-	r := &rig{t: t, home: shortHome(t), pres: &fakePresence{idle: 10 * time.Minute}, proj: realDir(t)}
+	r := &rig{t: t, home: shortHome(t), pres: &fakePresence{idle: 10 * time.Minute}, proj: realDir(t), secrets: &auth.MemSecrets{}}
 	git(t, r.proj, "init", "-q")
 	_ = os.WriteFile(filepath.Join(r.proj, "a.txt"), []byte("a\n"), 0o644)
 	git(t, r.proj, "add", ".")
@@ -138,7 +143,7 @@ func (r *rig) start() *daemon.Daemon {
 func (r *rig) build() (*daemon.Daemon, error) {
 	return daemon.New(daemon.Options{Env: r.env(), Version: "test", Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		PresenceSource: r.pres, LoginEnv: []string{"PATH=/usr/bin:/bin", "HOME=" + r.home}, Inspector: aliveAll{}, ListenOverride: "127.0.0.1:0",
-		ClaudeSettings: filepath.Join(r.home, "claude-settings.json"), ClaudeProjects: filepath.Join(r.home, "claude-projects")})
+		Secrets: r.secretStore(), Tailscale: r.tailscale, ClaudeSettings: filepath.Join(r.home, "claude-settings.json"), ClaudeProjects: filepath.Join(r.home, "claude-projects")})
 }
 
 // ---------------------------------------------------------------- http
@@ -389,3 +394,11 @@ var _ = fmt.Sprint
 type sql2 = sql.Tx
 
 func alive(pid int) bool { return syscall.Kill(pid, 0) == nil }
+
+// secretStore avoids handing the daemon a typed-nil interface when a test removes the store.
+func (r *rig) secretStore() auth.SecretStore {
+	if r.secrets == nil {
+		return nil
+	}
+	return r.secrets
+}

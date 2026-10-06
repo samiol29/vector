@@ -45,3 +45,10 @@ func (s *MemSecrets) Delete(ref string) error {
 	delete(s.m, ref)
 	return nil
 }
+
+// Len is the number of stored secrets (tests).
+func (s *MemSecrets) Len() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.m)
+}

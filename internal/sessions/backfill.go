@@ -3,6 +3,7 @@ package sessions
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -175,27 +176,52 @@ var nonAlnum = regexp.MustCompile(`[^A-Za-z0-9]`)
 // working directory path becomes '-' (OBSERVED: "/private/tmp/claude-501/-Users/…" → "-private-tmp-claude-501--Users-…").
 func encodeDirName(p string) string { return nonAlnum.ReplaceAllString(p, "-") }
 
-// dirLister caches directory listings (names of sub-directories only) for the decoder.
+// dirLister caches directory listings (names of sub-directories only) for the decoder. A listing that does not return
+// within listTimeout (macOS can hold a read of ~/Desktop or ~/Documents behind a privacy prompt the first time a
+// LaunchAgent touches it) is abandoned and every later listing fails at once, so start-up is never held by it: the
+// affected sessions simply get no cwd, which is already the documented outcome for an undecodable name.
 type dirLister struct {
 	readDir func(string) ([]fs.DirEntry, error)
 	cache   map[string][]string
+	timeout time.Duration
+	stuck   bool
 }
 
+const listTimeout = 2 * time.Second
+
 func newDirLister(readDir func(string) ([]fs.DirEntry, error)) *dirLister {
-	return &dirLister{readDir: readDir, cache: map[string][]string{}}
+	return &dirLister{readDir: readDir, cache: map[string][]string{}, timeout: listTimeout}
 }
 
 func (l *dirLister) dirs(path string) ([]string, error) {
 	if v, ok := l.cache[path]; ok {
 		return v, nil
 	}
-	entries, err := l.readDir(path)
-	if err != nil {
+	if l.stuck {
+		return nil, errListStuck
+	}
+	type result struct {
+		entries []fs.DirEntry
+		err     error
+	}
+	ch := make(chan result, 1)
+	go func() {
+		e, err := l.readDir(path)
+		ch <- result{e, err}
+	}()
+	var r result
+	select {
+	case r = <-ch:
+	case <-time.After(l.timeout):
+		l.stuck = true
+		return nil, errListStuck
+	}
+	if r.err != nil {
 		l.cache[path] = nil
-		return nil, err
+		return nil, r.err
 	}
 	var out []string
-	for _, e := range entries {
+	for _, e := range r.entries {
 		if e.IsDir() {
 			out = append(out, e.Name())
 		}
@@ -203,6 +229,8 @@ func (l *dirLister) dirs(path string) ([]string, error) {
 	l.cache[path] = out
 	return out, nil
 }
+
+var errListStuck = errors.New("sessions: directory listing did not return in time")
 
 // DecodeProjectDir recovers the working directory a project directory name encodes. The encoding is lossy
 // ("-" stands for "/", "." and a literal "-" alike), so the name is matched against the real directory tree

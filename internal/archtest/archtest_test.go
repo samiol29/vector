@@ -85,6 +85,9 @@ var rules = []rule{
 	{pkg: "redact", noThirdParty: true, allowOnly: []string{}, why: "redaction is a leaf package applied everywhere"},
 	{pkg: "canonjson", noThirdParty: true, allowOnly: []string{}, why: "canonical JSON is shared with the Swift client and must stay dependency-free"},
 	{pkg: "claude/minimize", noThirdParty: true, allowOnly: []string{"canonjson", "redact"}, why: "minimisation is a pure function of the tool input"},
+	{pkg: "platform/darwin", noThirdParty: true, allowOnly: []string{}, why: "the macOS boundary (launchd, Keychain, Tailscale CLI) is stdlib-only and knows nothing of events, sessions, the store or the API; the daemon and CLI inject it"},
+	{pkg: "runlock", noThirdParty: true, thirdPartyOK: []string{"golang.org/x/sys/unix"}, allowOnly: []string{}, why: "the single-instance lock is a leaf shared by the daemon and the CLI"},
+	{pkg: "claude/settings", noThirdParty: true, allowOnly: []string{}, why: "the settings merge edits one JSON file and depends on nothing else"},
 	{pkg: "claude/adapter", noThirdParty: true, allowOnly: []string{"claude/minimize", "events", "ipc"}, why: "the adapter interface sees only events, minimised input and shim metadata"},
 	{pkg: "claude/adapter/claudehooks202610", noThirdParty: true, allowOnly: []string{"claude/adapter", "claude/minimize", "contract", "events", "ipc", "redact"}, why: "an adapter is a pure function of the payload; it never touches storage, the network or the daemon"},
 }
@@ -238,4 +241,22 @@ func TestNothingImportsTheDaemonPackage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+// Phase 14: no shell is ever spawned by Vector's own code (hooks run as direct exec, launchd runs a direct exec).
+func TestNoShellInvocation(t *testing.T) {
+	root := repoRoot(t)
+	bad := []string{`"/bin/sh"`, `"/bin/bash"`, `"/bin/zsh", "-c"`, `"sh", "-c"`, `"bash", "-c"`}
+	_ = filepath.WalkDir(filepath.Join(root, "internal", "platform"), func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
+			return err
+		}
+		b, _ := os.ReadFile(p)
+		for _, x := range bad {
+			if strings.Contains(string(b), x) {
+				t.Errorf("%s references %s", p, x)
+			}
+		}
+		return nil
+	})
 }
