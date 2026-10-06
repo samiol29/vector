@@ -62,7 +62,7 @@ Public keys are base64 of the 65-byte X9.63 uncompressed point; signatures are b
 | `GET /projects`, `GET /projects/{id}` | `ProjectList`, `ProjectDetail` |
 | `GET /checks/{check_id}/runs` | `CheckRunList` |
 | `GET /settings` | `SettingsView` |
-| `GET /health` | `Health` |
+| `GET /health` | `Health` (with the additive `components` map: `healthy\|degraded\|unavailable\|unsupported` per subsystem, `docs/health.md`) |
 | `GET /stream` | SSE (§5) |
 
 ## 4. Action endpoints (§10.3)
@@ -168,4 +168,4 @@ Only one thing ever reaches stdout: a `permission_response.output` that passes `
 
 **Stream.** The broker holds no event queue. `Publish` only wakes streams; each stream reads from the database in sequence order from its own cursor (200 events per read), so ordering, resume and replay all come from one source and a subscriber can neither lose, reorder nor duplicate an event. Interpretations of §10.4: a resume cursor is honoured when every event after it is still retained (`since ≥ oldest − 1`), is current (`since ≤ last_seq`) and is at most 5000 events behind; otherwise the server sends `reset` (`reason: "gap"`) and closes, and the client refetches `GET /snapshot` and reconnects with its `last_seq`. A client that cannot accept a frame within 10 s is dropped. The token is re-validated every heartbeat and at its expiry (`event: auth`, then close); revocation, logout and shutdown close streams immediately. The daemon must call `Broker.DisconnectAll()` before `http.Server.Shutdown`, because an SSE connection never idles out.
 
-**Services that arrive in later phases.** The API is wired to them through interfaces so nothing here is stubbed: `Arbiter` (implemented by `internal/arbiter`, `docs/arbiter.md`; the auth service runs its compare-and-set inside the verification transaction), `CheckRunner` (phase 11), `Emitter` (`ingest.Emitter`), `SettingsStore` (phase 13 supplies the config-backed store; `NewMemorySettings` holds the defaults), `HealthSource` (phase 13: presence, Tailscale, Claude install, APNs), `CapabilitySink` and the `AlertRoute` hook (phase 12). With no arbiter or runner configured the corresponding routes answer `503 unavailable`; they never pretend to act.
+**Wiring (phase 13, `docs/daemon.md`).** The API is wired to them through interfaces so nothing here is stubbed: `Arbiter` (implemented by `internal/arbiter`, `docs/arbiter.md`; the auth service runs its compare-and-set inside the verification transaction), `CheckRunner` (phase 11), `Emitter` (`ingest.Emitter`), `SettingsStore` (phase 13 supplies the config-backed store; `NewMemorySettings` holds the defaults), `HealthSource` (phase 13: presence, Tailscale, Claude install, APNs), `CapabilitySink` and the `AlertRoute` hook (phase 12). With no arbiter or runner configured the corresponding routes answer `503 unavailable`; they never pretend to act.

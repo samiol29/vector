@@ -674,6 +674,29 @@ func (e DaemonDB) Valid() bool {
 	return false
 }
 
+// ComponentState is a closed set of string values; consumers must tolerate unknown values.
+type ComponentState string
+
+const (
+	ComponentStateHealthy     ComponentState = "healthy"
+	ComponentStateDegraded    ComponentState = "degraded"
+	ComponentStateUnavailable ComponentState = "unavailable"
+	ComponentStateUnsupported ComponentState = "unsupported"
+)
+
+// ComponentStateValues lists every known value.
+var ComponentStateValues = []ComponentState{ComponentStateHealthy, ComponentStateDegraded, ComponentStateUnavailable, ComponentStateUnsupported}
+
+// Valid reports whether e is a known value.
+func (e ComponentState) Valid() bool {
+	for _, v := range ComponentStateValues {
+		if v == e {
+			return true
+		}
+	}
+	return false
+}
+
 // ServeState is a closed set of string values; consumers must tolerate unknown values.
 type ServeState string
 
@@ -1400,6 +1423,12 @@ type HealthSessions struct {
 	Lost               int `json:"lost"`
 }
 
+// HealthComponent: One subsystem's health: a state and a short, redacted detail (never a secret, a command output or a payload).
+type HealthComponent struct {
+	State  ComponentState `json:"state"`
+	Detail *string        `json:"detail,omitempty"`
+}
+
 type HealthAPNs struct {
 	Production APNsState `json:"production"`
 	Sandbox    APNsState `json:"sandbox"`
@@ -1429,14 +1458,15 @@ type HealthPush struct {
 }
 
 type Health struct {
-	Daemon           HealthDaemon    `json:"daemon"`
-	Mac              HealthMac       `json:"mac"`
-	Tailscale        HealthTailscale `json:"tailscale"`
-	Claude           HealthClaude    `json:"claude"`
-	Sessions         HealthSessions  `json:"sessions"`
-	Push             HealthPush      `json:"push"`
-	Degraded         *bool           `json:"degraded,omitempty"`
-	ProfileExpiresAt *Time           `json:"profile_expires_at,omitempty"`
+	Daemon           HealthDaemon               `json:"daemon"`
+	Mac              HealthMac                  `json:"mac"`
+	Tailscale        HealthTailscale            `json:"tailscale"`
+	Claude           HealthClaude               `json:"claude"`
+	Sessions         HealthSessions             `json:"sessions"`
+	Push             HealthPush                 `json:"push"`
+	Degraded         *bool                      `json:"degraded,omitempty"`
+	ProfileExpiresAt *Time                      `json:"profile_expires_at,omitempty"`
+	Components       map[string]HealthComponent `json:"components,omitempty"`
 }
 
 type Snapshot struct {
@@ -1786,6 +1816,7 @@ var Types = map[string]reflect.Type{
 	"HealthTailscale":           reflect.TypeOf(HealthTailscale{}),
 	"HealthClaude":              reflect.TypeOf(HealthClaude{}),
 	"HealthSessions":            reflect.TypeOf(HealthSessions{}),
+	"HealthComponent":           reflect.TypeOf(HealthComponent{}),
 	"HealthAPNs":                reflect.TypeOf(HealthAPNs{}),
 	"HealthRoutes":              reflect.TypeOf(HealthRoutes{}),
 	"HealthLiveActivity":        reflect.TypeOf(HealthLiveActivity{}),

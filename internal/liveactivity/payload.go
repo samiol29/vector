@@ -38,14 +38,22 @@ type apsUpdate struct {
 
 // StartPayload is the push-to-start body (§13.3): the required alert doubles as the "you have active sessions" notice.
 func StartPayload(id, macName string, a Aggregate, now time.Time) ([]byte, error) {
+	return startPayload(id, macName, a, now, StaleAfter)
+}
+
+func startPayload(id, macName string, a Aggregate, now time.Time, stale time.Duration) ([]byte, error) {
 	return json.Marshal(map[string]any{"aps": apsStart{Timestamp: now.Unix(), Event: "start", ContentState: a.ContentState(now), AttributesType: AttributesType,
 		Attributes: contract.LiveActivityAttributes{VectorActivityID: id, MacName: macName}, Alert: alertBody{"Vector", "You have active sessions"},
-		StaleDate: now.Add(StaleAfter).Unix(), InputPushToken: 1}})
+		StaleDate: now.Add(stale).Unix(), InputPushToken: 1}})
 }
 
 // UpdatePayload is an update body; stale-date is always now + 6 min so a silent Mac turns the Lock Screen view stale.
 func UpdatePayload(a Aggregate, now time.Time) ([]byte, error) {
-	return json.Marshal(map[string]any{"aps": apsUpdate{Timestamp: now.Unix(), Event: "update", ContentState: a.ContentState(now), StaleDate: now.Add(StaleAfter).Unix()}})
+	return updatePayload(a, now, StaleAfter)
+}
+
+func updatePayload(a Aggregate, now time.Time, stale time.Duration) ([]byte, error) {
+	return json.Marshal(map[string]any{"aps": apsUpdate{Timestamp: now.Unix(), Event: "update", ContentState: a.ContentState(now), StaleDate: now.Add(stale).Unix()}})
 }
 
 // EndPayload ends the activity with its final state, dismissed from the Lock Screen after 15 minutes.

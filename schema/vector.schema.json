@@ -460,6 +460,16 @@
    ],
    "description": ""
   },
+  "ComponentState": {
+   "type": "string",
+   "enum": [
+    "healthy",
+    "degraded",
+    "unavailable",
+    "unsupported"
+   ],
+   "description": "Health of one subsystem. `unsupported` is a capability this installation cannot have (APNs on the free Apple Personal Team); it is never a failure."
+  },
   "ServeState": {
    "type": "string",
    "enum": [
@@ -2903,6 +2913,24 @@
     "lost"
    ]
   },
+  "HealthComponent": {
+   "type": "object",
+   "description": "One subsystem's health: a state and a short, redacted detail (never a secret, a command output or a payload).",
+   "properties": {
+    "state": {
+     "$ref": "#/$defs/ComponentState"
+    },
+    "detail": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "state"
+   ]
+  },
   "HealthAPNs": {
    "type": "object",
    "description": "",
@@ -3047,6 +3075,12 @@
       "null"
      ],
      "format": "date-time"
+    },
+    "components": {
+     "type": "object",
+     "additionalProperties": {
+      "$ref": "#/$defs/HealthComponent"
+     }
     }
    },
    "required": [

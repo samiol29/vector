@@ -37,6 +37,37 @@ type Config struct {
 	Now     func() time.Time
 	NewID   func(time.Time) string
 	Logger  *slog.Logger
+	Timing  Timing // zero values mean the spec defaults
+}
+
+// Timing are the `[live_activity]` knobs of §18.1.
+type Timing struct {
+	MinInterval, Heartbeat, StaleAfter, EndAfterIdle, EndAfterPresence time.Duration
+}
+
+func (t Timing) or(d Timing) Timing {
+	pick := func(a, b time.Duration) time.Duration {
+		if a > 0 {
+			return a
+		}
+		return b
+	}
+	return Timing{pick(t.MinInterval, d.MinInterval), pick(t.Heartbeat, d.Heartbeat), pick(t.StaleAfter, d.StaleAfter), pick(t.EndAfterIdle, d.EndAfterIdle), pick(t.EndAfterPresence, d.EndAfterPresence)}
+}
+
+var defaultTiming = Timing{BaseInterval, Heartbeat, StaleAfter, EndAfterIdle, EndAfterPresent}
+
+// SetTiming replaces the timing knobs (config reload).
+func (s *Service) SetTiming(t Timing) {
+	s.mu.Lock()
+	s.cfg.Timing = t
+	s.mu.Unlock()
+}
+
+func (s *Service) timing() Timing {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cfg.Timing.or(defaultTiming)
 }
 
 // Service implements the spec's LiveActivities interface (OnStateChange, OnPresence, OnCapabilities).
@@ -198,7 +229,7 @@ func (s *Service) Process(ctx context.Context) {
 func (s *Service) state(id string) *devState {
 	st := s.dev[id]
 	if st == nil {
-		st = &devState{interval: BaseInterval}
+		st = &devState{interval: s.cfg.Timing.or(defaultTiming).MinInterval}
 		s.dev[id] = st
 	}
 	return st
@@ -210,8 +241,9 @@ func (s *Service) device(ctx context.Context, d store.Device, caps contract.Capa
 	s.mu.Lock()
 	agg, active, sinceAt, idleSince := s.agg, s.active, s.sinceAt, s.idleSince
 	st := s.state(d.ID)
-	base := BaseInterval
-	if !caps.FrequentPushesEnabled {
+	tm := s.cfg.Timing.or(defaultTiming)
+	base := tm.MinInterval
+	if !caps.FrequentPushesEnabled && base < LowBudget {
 		base = LowBudget
 	}
 	if st.last429.IsZero() || now.Sub(st.last429) >= ThrottleReset {
@@ -276,12 +308,13 @@ func (s *Service) shouldStart(ctx context.Context, deviceID string, agg Aggregat
 
 // shouldEnd returns the end reason, or "".
 func (s *Service) shouldEnd(act store.LiveActivity, agg Aggregate, active bool, sinceAt, idleSince, now time.Time) string {
+	tm := s.timing()
 	switch {
 	case !now.Before(time.UnixMilli(act.RotateAt)):
 		return "rotate"
-	case !agg.Live() && !idleSince.IsZero() && now.Sub(idleSince) >= EndAfterIdle:
+	case !agg.Live() && !idleSince.IsZero() && now.Sub(idleSince) >= tm.EndAfterIdle:
 		return "idle"
-	case active && !sinceAt.IsZero() && now.Sub(sinceAt) >= EndAfterPresent:
+	case active && !sinceAt.IsZero() && now.Sub(sinceAt) >= tm.EndAfterPresence:
 		return "presence"
 	}
 	return ""
@@ -297,7 +330,7 @@ func (s *Service) start(ctx context.Context, d store.Device, agg Aggregate, now 
 		return
 	}
 	id := s.cfg.NewID(now)
-	body, err := StartPayload(id, s.cfg.MacName, agg, now)
+	body, err := startPayload(id, s.cfg.MacName, agg, now, s.timing().StaleAfter)
 	if err != nil {
 		return
 	}
@@ -331,7 +364,7 @@ func (s *Service) update(ctx context.Context, d store.Device, act store.LiveActi
 	}
 	s.mu.Unlock()
 	changed := hash != lastHash
-	if !changed && now.Sub(lastSent) < Heartbeat {
+	if !changed && now.Sub(lastSent) < s.timing().Heartbeat {
 		return // unchanged: skip (§13.3), until the 5-minute heartbeat
 	}
 	if changed && now.Sub(lastSent) < interval {
@@ -344,7 +377,7 @@ func (s *Service) update(ctx context.Context, d store.Device, act store.LiveActi
 	if (lastAw == 0) != (agg.Awaiting == 0) || (lastNeeds == 0) != (agg.NeedsInput == 0) {
 		prio = 10 // awaiting or needsInput crossed zero: the only changes worth the high-priority budget
 	}
-	body, err := UpdatePayload(agg, now)
+	body, err := updatePayload(agg, now, s.timing().StaleAfter)
 	if err != nil {
 		return
 	}

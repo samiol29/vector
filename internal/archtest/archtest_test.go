@@ -71,6 +71,9 @@ var rules = []rule{
 	{pkg: "checks", noThirdParty: true, forbid: []string{"api", "arbiter", "auth", "notify", "apns", "liveactivity", "ingest", "ipc", "sessions", "gitc"}, why: "the check runner is called with a check id only; it reads git state through the store and reports through its own Notifier interface, never through the API, auth or collectors"},
 	{pkg: "notify", noThirdParty: true, forbid: []string{"api", "auth", "ipc", "ingest", "sessions", "gitc", "liveactivity"}, why: "notify is called through the arbiter and checks notifier seams and observes published events; it never reaches into the API, auth or collectors"},
 	{pkg: "liveactivity", noThirdParty: true, forbid: []string{"api", "auth", "arbiter", "checks", "ipc", "ingest", "sessions", "gitc", "notify"}, why: "the Live Activity service reads the store and talks to apns only"},
+	{pkg: "config", noThirdParty: true, thirdPartyOK: []string{"github.com/BurntSushi/toml"}, allowOnly: []string{"checks", "contract", "ipc"}, why: "configuration is decoded and validated here; subsystems adopt it through the Applier interface, never by being imported"},
+	{pkg: "audit", noThirdParty: true, forbid: []string{"api", "arbiter", "notify", "apns", "liveactivity", "ingest", "sessions", "daemon"}, why: "the audit trail is written by everyone and depends on nobody above the store, auth keys and redaction"},
+	{pkg: "health", noThirdParty: true, forbid: []string{"api", "arbiter", "auth", "notify", "apns", "liveactivity", "ingest", "sessions", "daemon"}, why: "health reads state and probes through injected functions; it does not reach into subsystems"},
 	{pkg: "api", forbid: []string{"store/writer"}, why: "§17: api never imports store write methods; it calls arbiter, checks, auth and notify services"},
 	{pkg: "auth/devicekey", forbid: []string{"store", "api", "arbiter"}, why: "signature verification is pure and testable without storage"},
 	{pkg: "auth", noThirdParty: true, forbid: []string{"api", "arbiter", "notify", "apns", "liveactivity", "sessions", "ingest", "presence"}, why: "auth verifies and records; the API and arbiter call it, never the reverse"},
@@ -215,5 +218,24 @@ func TestGeneratedContractsAreUpToDate(t *testing.T) {
 	cmd.Dir = repoRoot(t)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("generated contracts are stale (run `make contracts`):\n%s", out)
+	}
+}
+
+// The daemon package composes everything; nothing below it may import it (no global wiring, no cycles).
+func TestNothingImportsTheDaemonPackage(t *testing.T) {
+	root := repoRoot(t)
+	err := filepath.WalkDir(filepath.Join(root, "internal"), func(p string, d os.DirEntry, err error) error {
+		if err != nil || !d.IsDir() || strings.HasSuffix(p, "internal/daemon") {
+			return err
+		}
+		for imp := range importsOf(t, p) {
+			if imp == modulePath+"internal/daemon" || imp == modulePath+"/internal/daemon" {
+				t.Errorf("%s imports the daemon package", p)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }

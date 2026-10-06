@@ -209,13 +209,15 @@ func pruneSessions(ctx context.Context, tx *sql.Tx, cutoffMs int64, batch int) (
 
 // MaintenanceOptions drives the hourly housekeeping loop (§8, §15).
 type MaintenanceOptions struct {
-	Interval   time.Duration // default 1 h
-	Retention  Retention
-	Logger     *slog.Logger
-	OnPruned   func(PruneStats)
-	OnCorrupt  func(error) // quick_check failed: the daemon switches to degraded mode and may call RecoverFromCorruption
-	Checkpoint bool        // run a PASSIVE WAL checkpoint each round
-	Now        func() time.Time
+	Interval  time.Duration // default 1 h
+	Retention Retention
+	// RetentionFn, when set, is consulted every round instead of Retention (config reload changes it).
+	RetentionFn func() Retention
+	Logger      *slog.Logger
+	OnPruned    func(PruneStats)
+	OnCorrupt   func(error) // quick_check failed: the daemon switches to degraded mode and may call RecoverFromCorruption
+	Checkpoint  bool        // run a PASSIVE WAL checkpoint each round
+	Now         func() time.Time
 }
 
 // RunMaintenance prunes, checks integrity and checkpoints every Interval until ctx is done.
@@ -253,7 +255,11 @@ func (s *Store) maintainOnce(ctx context.Context, o MaintenanceOptions) {
 	if s.Degraded() {
 		return
 	}
-	stats, err := s.Prune(ctx, o.Now(), o.Retention)
+	ret := o.Retention
+	if o.RetentionFn != nil {
+		ret = o.RetentionFn()
+	}
+	stats, err := s.Prune(ctx, o.Now(), ret)
 	if err != nil {
 		o.Logger.Warn("store: prune", "err", err)
 	} else if stats.total() > 0 {

@@ -117,6 +117,12 @@ func Load(projects []ProjectConfig) ([]Definition, error) {
 	return defs, nil
 }
 
+// ValidateOnly validates a configuration without loading it anywhere.
+func ValidateOnly(projects []ProjectConfig) error {
+	_, err := Load(projects)
+	return err
+}
+
 func validPath(p string) bool {
 	return p != "" && len(p) <= 4096 && filepath.IsAbs(p) && filepath.Clean(p) == p && !strings.ContainsRune(p, 0)
 }

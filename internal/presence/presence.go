@@ -183,6 +183,23 @@ func (m *Monitor) currentLocked() Snapshot {
 	return s
 }
 
+// SetThreshold changes presence_idle_seconds (config reload); the next poll uses it.
+func (m *Monitor) SetThreshold(d time.Duration) {
+	if d <= 0 {
+		return
+	}
+	m.mu.Lock()
+	m.cfg.IdleThreshold = d
+	m.mu.Unlock()
+}
+
+// SetMarker changes the marker file path (config reload); empty disables it.
+func (m *Monitor) SetMarker(path string) {
+	m.mu.Lock()
+	m.cfg.MarkerPath = path
+	m.mu.Unlock()
+}
+
 // Subscribe returns a channel that receives the new Active() value whenever it changes. It holds at most one pending
 // value (the newest), so a slow receiver never blocks the poller. The channel is closed when the Monitor stops.
 func (m *Monitor) Subscribe() <-chan bool {
@@ -233,7 +250,10 @@ func (m *Monitor) shutdown() {
 
 // Poll takes one reading now. A failed reading keeps the previous state until it goes stale.
 func (m *Monitor) Poll(ctx context.Context) {
-	marker := m.cfg.MarkerPath != "" && m.cfg.MarkerExists(m.cfg.MarkerPath)
+	m.mu.RLock()
+	markerPath, threshold := m.cfg.MarkerPath, m.cfg.IdleThreshold
+	m.mu.RUnlock()
+	marker := markerPath != "" && m.cfg.MarkerExists(markerPath)
 	idle, err := m.cfg.Source.Idle(ctx)
 	if ctx.Err() != nil {
 		return
@@ -246,7 +266,7 @@ func (m *Monitor) Poll(ctx context.Context) {
 	case err == nil && idle >= 0:
 		m.lastOK = now
 		st := Away
-		if marker || idle < m.cfg.IdleThreshold {
+		if marker || idle < threshold {
 			st = Active
 		}
 		m.snap = Snapshot{State: st, Idle: idle, Marker: marker, At: now}

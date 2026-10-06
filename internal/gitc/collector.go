@@ -111,6 +111,7 @@ type Collector struct {
 	wg     sync.WaitGroup
 
 	mu    sync.Mutex
+	names map[string]string
 	repos map[string]*repoState
 	cache map[string]cacheEntry
 }
@@ -156,7 +157,7 @@ func New(cfg Config) *Collector {
 		cfg.NewTicker = func(d time.Duration) (<-chan time.Time, func()) { t := time.NewTicker(d); return t.C, t.Stop }
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Collector{cfg: cfg, log: cfg.Logger, sem: make(chan struct{}, cfg.MaxParallel), ctx: ctx, cancel: cancel, repos: map[string]*repoState{}, cache: map[string]cacheEntry{}}
+	return &Collector{cfg: cfg, log: cfg.Logger, sem: make(chan struct{}, cfg.MaxParallel), ctx: ctx, cancel: cancel, repos: map[string]*repoState{}, cache: map[string]cacheEntry{}, names: cfg.ProjectNames}
 }
 
 // Close stops timers and waits for running collections.

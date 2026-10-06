@@ -75,10 +75,22 @@ func (c *Collector) Resolve(ctx context.Context, cwd string) (sessions.ResolvedP
 }
 
 func (c *Collector) name(root string) string {
-	if n := c.cfg.ProjectNames[root]; n != "" {
+	c.mu.Lock()
+	n := c.names[root]
+	c.mu.Unlock()
+	if n != "" {
 		return n
 	}
 	return filepath.Base(root)
+}
+
+// SetProjectNames replaces the configured display names (config reload) and forgets cached resolutions so the next
+// session event picks the new name up.
+func (c *Collector) SetProjectNames(names map[string]string) {
+	c.mu.Lock()
+	c.names = names
+	c.cache = map[string]cacheEntry{}
+	c.mu.Unlock()
 }
 
 func (c *Collector) discover(ctx context.Context, cwd string, now time.Time) (sessions.ResolvedProject, bool) {

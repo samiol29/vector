@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -1135,5 +1136,51 @@ func TestChallengePackage(t *testing.T) {
 		if _, err := challenge.Hash(bad); err == nil {
 			t.Fatalf("%q hashed", bad)
 		}
+	}
+}
+
+func TestFileSecrets(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "secrets")
+	fs := auth.FileSecrets{Dir: dir}
+	if _, err := fs.Get("push-key:D1"); err == nil {
+		t.Fatal("missing secret must be an error")
+	}
+	key := []byte("0123456789abcdef0123456789abcdef")
+	if err := fs.Put("push-key:D1", key); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := os.Stat(dir); st.Mode().Perm() != 0o700 {
+		t.Fatalf("dir mode %v", st.Mode())
+	}
+	files, _ := filepath.Glob(filepath.Join(dir, "*"))
+	if len(files) != 1 {
+		t.Fatal(files)
+	}
+	if st, _ := os.Stat(files[0]); st.Mode().Perm() != 0o600 || strings.Contains(files[0], "D1") {
+		t.Fatalf("mode %v name %s (the reference must not appear in the file name)", st.Mode(), files[0])
+	}
+	got, err := fs.Get("push-key:D1")
+	if err != nil || string(got) != string(key) {
+		t.Fatal(err)
+	}
+	if err := fs.Put("push-key:D1", []byte("new")); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := fs.Get("push-key:D1"); string(got) != "new" {
+		t.Fatal("replace")
+	}
+	_ = os.Chmod(files[0], 0o644)
+	if _, err := fs.Get("push-key:D1"); err == nil {
+		t.Fatal("a group/world readable secret file must be refused")
+	}
+	_ = os.Chmod(files[0], 0o600)
+	if err := fs.Delete("push-key:D1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := fs.Delete("push-key:D1"); err != nil {
+		t.Fatal("deleting twice is fine")
+	}
+	if fs.Put("", key) == nil || fs.Put(strings.Repeat("x", 300), key) == nil {
+		t.Fatal("bad references")
 	}
 }

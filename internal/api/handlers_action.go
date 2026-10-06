@@ -376,6 +376,9 @@ func (c *call) revokeDevice() *apiError {
 		return fromAuth(err)
 	}
 	c.s.broker.DisconnectDevice(id)
+	if c.s.cfg.OnDeviceRevoked != nil {
+		c.s.cfg.OnDeviceRevoked(c.ctx, id)
+	}
 	c.s.emit(c, "device.revoked", contract.DataDevice{DeviceName: target.Name})
 	return c.ack()
 }

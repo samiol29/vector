@@ -20,6 +20,7 @@ import (
 	"log/slog"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/samiol29/vector/internal/auth"
@@ -123,9 +124,9 @@ type Config struct {
 
 // Arbiter implements ipc.Handler's permission half, api.Arbiter and ingest.ToolEvents.
 type Arbiter struct {
-	cfg   Config
-	log   *slog.Logger
-	never NeverRemote
+	cfg Config
+	log *slog.Logger
+	pol atomic.Pointer[policyState]
 
 	mu    sync.Mutex
 	held  map[string]*entry
@@ -133,6 +134,11 @@ type Arbiter struct {
 	late  post             // the same for native-answer correlation, flushed by AfterCommit
 	wakes []string
 	wg    sync.WaitGroup
+}
+
+type policyState struct {
+	p     Policy
+	never NeverRemote
 }
 
 type entry struct {
@@ -159,7 +165,14 @@ func New(cfg Config) *Arbiter {
 	if cfg.NewID == nil {
 		cfg.NewID = events.NewID
 	}
-	return &Arbiter{cfg: cfg, log: cfg.Logger, never: NewNeverRemote(cfg.Policy.NeverRemote), held: map[string]*entry{}, stash: map[string]*post{}}
+	a := &Arbiter{cfg: cfg, log: cfg.Logger, held: map[string]*entry{}, stash: map[string]*post{}}
+	a.SetPolicy(cfg.Policy)
+	return a
+}
+
+// SetPolicy replaces the hold policy and never_remote list (config reload); requests already held are unaffected.
+func (a *Arbiter) SetPolicy(p Policy) {
+	a.pol.Store(&policyState{p: p, never: NewNeverRemote(p.NeverRemote)})
 }
 
 // Close waits for in-flight notifier calls.
@@ -204,7 +217,7 @@ func (a *Arbiter) BeginPermission(ctx context.Context, f ipc.Frame, m ipc.Meta, 
 	reason := a.releaseReason(ctx, facts, sess)
 	hold := 0
 	if reason == "" {
-		hold = a.cfg.Policy.hold()
+		hold = a.pol.Load().p.hold()
 	}
 	req := store.PermissionRequest{ID: a.cfg.NewID(now), SessionID: sess.ID, AgentID: strPtr(facts.AgentID), ToolName: facts.ToolName,
 		InputSummary: string(facts.ToolInput.Detail), InputHash: facts.ToolInput.InputHash, ModeAtRequest: strPtr(facts.PermissionMode),
@@ -273,7 +286,7 @@ func (a *Arbiter) releaseReason(ctx context.Context, facts adapter.Facts, sess s
 		return contract.ReleaseReasonNoDevice
 	case a.nativeOnly(ctx, sess):
 		return contract.ReleaseReasonPolicy
-	case a.never.Matches(facts.ToolName, facts.ToolInput.Detail):
+	case a.pol.Load().never.Matches(facts.ToolName, facts.ToolInput.Detail):
 		return contract.ReleaseReasonNeverRemote
 	}
 	return ""
@@ -624,6 +637,15 @@ func (a *Arbiter) OnPresence(active bool) {
 	}
 	for _, e := range a.snapshotHeld() {
 		a.settle(e, contract.PermissionStateReleased, contract.ReleaseReasonPresence, sessions.SettleResolved)
+		wake(e)
+	}
+}
+
+// ReleaseAll releases every held request to the native prompt with the given reason (clean shutdown: §6.4 treats a
+// pending request as released(daemon_restart) anyway; doing it before the sockets close keeps the rows truthful).
+func (a *Arbiter) ReleaseAll(reason contract.ReleaseReason) {
+	for _, e := range a.snapshotHeld() {
+		a.settle(e, contract.PermissionStateReleased, reason, sessions.SettleResolved)
 		wake(e)
 	}
 }

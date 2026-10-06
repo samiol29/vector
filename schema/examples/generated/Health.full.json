@@ -8,6 +8,12 @@
     "unknown_events_24h": 1,
     "version": "x"
   },
+  "components": {
+    "k": {
+      "detail": "x",
+      "state": "healthy"
+    }
+  },
   "daemon": {
     "db": "ok",
     "spool_pending": 1,

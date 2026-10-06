@@ -101,9 +101,11 @@ type Config struct {
 	Health       HealthSource // optional
 	Broker       *Broker      // default NewBroker over Store
 
-	OwnerLogin       string // must equal Tailscale-User-Login on every request
-	DevInsecureLocal bool   // VECTOR_DEV_INSECURE_LOCAL=1: a loopback request without the header is accepted (§18.2)
-	APNsConfigured   bool   // [apns] present; /push/apns and /push/live-activity answer 409 otherwise
+	OwnerLogin string // must equal Tailscale-User-Login on every request
+	// Owner, when set, is consulted on every request instead of OwnerLogin (config reload changes the owner).
+	Owner            func() string
+	DevInsecureLocal bool // VECTOR_DEV_INSECURE_LOCAL=1: a loopback request without the header is accepted (§18.2)
+	APNsConfigured   bool // [apns] present; /push/apns and /push/live-activity answer 409 otherwise
 
 	Version   string
 	StartedAt time.Time
@@ -112,6 +114,8 @@ type Config struct {
 	Logger    *slog.Logger
 	// AlertRoute reports a device's current route (§0.1). Default: foreground while it holds an open stream, else none.
 	AlertRoute func(deviceID string) contract.AlertRoute
+	// OnDeviceRevoked runs after a signed revocation committed (live activity, capabilities).
+	OnDeviceRevoked func(ctx context.Context, deviceID string)
 }
 
 // Server is the HTTP handler.
@@ -227,7 +231,7 @@ func (s *Server) ownerCheck(r *http.Request) *apiError {
 			return nil
 		}
 		return errForbidden("missing Tailscale identity")
-	case s.cfg.OwnerLogin == "" || !strings.EqualFold(login, s.cfg.OwnerLogin):
+	case s.owner() == "" || !strings.EqualFold(login, s.owner()):
 		return errForbidden("not the configured owner")
 	}
 	return nil
@@ -312,4 +316,11 @@ func matchPath(pattern, path string) bool {
 // timeouts, and no server-wide WriteTimeout, because /stream is long-lived and sets its own per-write deadlines.
 func HTTPServer(addr string, h http.Handler) *http.Server {
 	return &http.Server{Addr: addr, Handler: h, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
+}
+
+func (s *Server) owner() string {
+	if s.cfg.Owner != nil {
+		return s.cfg.Owner()
+	}
+	return s.cfg.OwnerLogin
 }

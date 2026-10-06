@@ -1164,6 +1164,46 @@ public enum DaemonDB: Hashable, Sendable, Codable, RawRepresentable {
     }
 }
 
+public enum ComponentState: Hashable, Sendable, Codable, RawRepresentable {
+    case healthy
+    case degraded
+    case unavailable
+    case unsupported
+    /// A value this build does not know about (forward compatibility).
+    case unrecognized(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "healthy": self = .healthy
+        case "degraded": self = .degraded
+        case "unavailable": self = .unavailable
+        case "unsupported": self = .unsupported
+        default: self = .unrecognized(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .healthy: return "healthy"
+        case .degraded: return "degraded"
+        case .unavailable: return "unavailable"
+        case .unsupported: return "unsupported"
+        case .unrecognized(let s): return s
+        }
+    }
+
+    public static let allKnown: [ComponentState] = [.healthy, .degraded, .unavailable, .unsupported]
+
+    public init(from decoder: Decoder) throws {
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        try c.encode(rawValue)
+    }
+}
+
 public enum ServeState: Hashable, Sendable, Codable, RawRepresentable {
     case ok
     case notConfigured
@@ -4539,6 +4579,34 @@ public struct HealthSessions: Hashable, Sendable, Codable {
     }
 }
 
+/// One subsystem's health: a state and a short, redacted detail (never a secret, a command output or a payload).
+public struct HealthComponent: Hashable, Sendable, Codable {
+    public var state: ComponentState
+    public var detail: String?
+
+    public init(state: ComponentState, detail: String? = nil) {
+        self.state = state
+        self.detail = detail
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case state = "state"
+        case detail = "detail"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        state = try box.decode(ComponentState.self, forKey: .state)
+        detail = try box.decodeIfPresent(String.self, forKey: .detail)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var box = encoder.container(keyedBy: CodingKeys.self)
+        try box.encode(state, forKey: .state)
+        try box.encodeIfPresent(detail, forKey: .detail)
+    }
+}
+
 public struct HealthAPNs: Hashable, Sendable, Codable {
     public var production: APNsState
     public var sandbox: APNsState
@@ -4696,8 +4764,9 @@ public struct Health: Hashable, Sendable, Codable {
     public var push: HealthPush
     public var degraded: Bool?
     public var profileExpiresAt: Timestamp?
+    public var components: [String: HealthComponent]?
 
-    public init(daemon: HealthDaemon, mac: HealthMac, tailscale: HealthTailscale, claude: HealthClaude, sessions: HealthSessions, push: HealthPush, degraded: Bool? = nil, profileExpiresAt: Timestamp? = nil) {
+    public init(daemon: HealthDaemon, mac: HealthMac, tailscale: HealthTailscale, claude: HealthClaude, sessions: HealthSessions, push: HealthPush, degraded: Bool? = nil, profileExpiresAt: Timestamp? = nil, components: [String: HealthComponent]? = nil) {
         self.daemon = daemon
         self.mac = mac
         self.tailscale = tailscale
@@ -4706,6 +4775,7 @@ public struct Health: Hashable, Sendable, Codable {
         self.push = push
         self.degraded = degraded
         self.profileExpiresAt = profileExpiresAt
+        self.components = components
     }
 
     enum CodingKeys: String, CodingKey {
@@ -4717,6 +4787,7 @@ public struct Health: Hashable, Sendable, Codable {
         case push = "push"
         case degraded = "degraded"
         case profileExpiresAt = "profile_expires_at"
+        case components = "components"
     }
 
     public init(from decoder: Decoder) throws {
@@ -4729,6 +4800,7 @@ public struct Health: Hashable, Sendable, Codable {
         push = try box.decode(HealthPush.self, forKey: .push)
         degraded = try box.decodeIfPresent(Bool.self, forKey: .degraded)
         profileExpiresAt = try box.decodeIfPresent(Timestamp.self, forKey: .profileExpiresAt)
+        components = try box.decodeIfPresent([String: HealthComponent].self, forKey: .components)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -4741,6 +4813,7 @@ public struct Health: Hashable, Sendable, Codable {
         try box.encode(push, forKey: .push)
         try box.encodeIfPresent(degraded, forKey: .degraded)
         try box.encodeIfPresent(profileExpiresAt, forKey: .profileExpiresAt)
+        try box.encodeIfPresent(components, forKey: .components)
     }
 }
 
@@ -5823,6 +5896,7 @@ public enum ContractRegistry {
         "HealthTailscale": { try VectorCoding.encoder.encode(try VectorCoding.decoder.decode(HealthTailscale.self, from: $0)) },
         "HealthClaude": { try VectorCoding.encoder.encode(try VectorCoding.decoder.decode(HealthClaude.self, from: $0)) },
         "HealthSessions": { try VectorCoding.encoder.encode(try VectorCoding.decoder.decode(HealthSessions.self, from: $0)) },
+        "HealthComponent": { try VectorCoding.encoder.encode(try VectorCoding.decoder.decode(HealthComponent.self, from: $0)) },
         "HealthAPNs": { try VectorCoding.encoder.encode(try VectorCoding.decoder.decode(HealthAPNs.self, from: $0)) },
         "HealthRoutes": { try VectorCoding.encoder.encode(try VectorCoding.decoder.decode(HealthRoutes.self, from: $0)) },
         "HealthLiveActivity": { try VectorCoding.encoder.encode(try VectorCoding.decoder.decode(HealthLiveActivity.self, from: $0)) },
