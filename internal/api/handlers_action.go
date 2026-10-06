@@ -11,6 +11,7 @@ import (
 	"database/sql"
 
 	"github.com/samiol29/vector/internal/auth"
+	"github.com/samiol29/vector/internal/checks"
 	"github.com/samiol29/vector/internal/contract"
 	"github.com/samiol29/vector/internal/events"
 	"github.com/samiol29/vector/internal/store"
@@ -126,8 +127,15 @@ func (c *call) runCheck() *apiError {
 	}
 	runID, err := c.s.cfg.Checks.Run(c.ctx, id, contract.CheckTriggerPhone)
 	if err != nil {
-		if errors.Is(err, ErrCheckBusy) {
+		switch {
+		case errors.Is(err, ErrCheckBusy):
 			return errConflict("the check is already running", nil)
+		case errors.Is(err, checks.ErrNotRemote):
+			return errForbidden("this check cannot be triggered remotely")
+		case errors.Is(err, checks.ErrUnknownCheck):
+			return errNotFound("no such check")
+		case errors.Is(err, checks.ErrClosed), errors.Is(err, store.ErrDegraded):
+			return errUnavailable("the check runner is not available")
 		}
 		c.s.log.Error("api: run check", "check", id, "err", err)
 		return errInternal("internal error")
@@ -162,6 +170,12 @@ func (c *call) cancelRun() *apiError {
 		return errConflict("the run already finished", checkRunView(run))
 	}
 	if err := c.s.cfg.Checks.Cancel(c.ctx, id); err != nil {
+		switch {
+		case errors.Is(err, checks.ErrUnknownRun):
+			return errNotFound("no such check run")
+		case errors.Is(err, checks.ErrNotCancellable):
+			return errConflict("the run already finished", nil)
+		}
 		c.s.log.Error("api: cancel run", "run", id, "err", err)
 		return errInternal("internal error")
 	}

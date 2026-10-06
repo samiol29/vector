@@ -122,6 +122,10 @@ func (checkDefs) Replace(ctx context.Context, q Querier, defs []CheckDefinition)
 		if _, err := q.ExecContext(ctx, `DELETE FROM check_definitions WHERE id=? AND NOT EXISTS (SELECT 1 FROM check_runs WHERE check_id=?)`, e.ID, e.ID); err != nil {
 			return err
 		}
+		// a definition that must stay for its history is no longer configured: it must not look triggerable
+		if _, err := q.ExecContext(ctx, `UPDATE check_definitions SET remote_trigger=0 WHERE id=?`, e.ID); err != nil {
+			return err
+		}
 	}
 	return nil
 }

@@ -12,8 +12,11 @@ import (
 	"testing"
 	"time"
 
+	"errors"
+	"github.com/samiol29/vector/internal/api"
 	"github.com/samiol29/vector/internal/auth/devicekey"
 	"github.com/samiol29/vector/internal/canonjson"
+	"github.com/samiol29/vector/internal/checks"
 	"github.com/samiol29/vector/internal/contract"
 	"github.com/samiol29/vector/internal/store"
 )
@@ -811,3 +814,40 @@ var _ = http.StatusOK
 func boolp(b bool) *bool                                         { return &b }
 func strp(s string) *string                                      { return &s }
 func policyp(p contract.ApprovalPolicy) *contract.ApprovalPolicy { return &p }
+
+// errors from the real runner map to the documented statuses
+type errChecks struct{ run, cancel error }
+
+func (e errChecks) Run(contextT, string, contract.CheckTrigger) (string, error) { return "", e.run }
+func (e errChecks) Cancel(contextT, string) error                               { return e.cancel }
+
+func TestCheckRunnerErrorsMapToStatuses(t *testing.T) {
+	cases := []struct {
+		err  error
+		code int
+	}{{checks.ErrNotRemote, 403}, {checks.ErrUnknownCheck, 404}, {checks.ErrClosed, 503}, {api.ErrCheckBusy, 409}, {errors.New("boom"), 500}}
+	for _, c := range cases {
+		e := newEnv(t, func(cfg *apiCfg) { cfg.Checks = errChecks{run: c.err} })
+		p := e.pair()
+		id := seedCheck(t, e, true)
+		r := p.do("POST", "/checks/"+strings.ReplaceAll(id, "/", "%2F")+"/run", "{}", map[string]string{"Idempotency-Key": "k"})
+		if r.Code != c.code {
+			t.Errorf("%v → %d %s", c.err, r.Code, r.Body)
+		}
+	}
+	for _, c := range []struct {
+		err  error
+		code int
+	}{{checks.ErrUnknownRun, 404}, {checks.ErrNotCancellable, 409}} {
+		e := newEnv(t, func(cfg *apiCfg) { cfg.Checks = errChecks{cancel: c.err} })
+		p := e.pair()
+		id := seedCheck(t, e, true)
+		now := time.Now().UnixMilli()
+		_ = e.st.WriteNow(e.ctx, func(ctx contextT, tx txT) error {
+			return store.CheckRuns.Insert(ctx, tx, store.CheckRun{ID: "RUNX", CheckID: &id, ProjectID: "PROJ1", Trigger: contract.CheckTriggerPhone, State: contract.CheckStateRunning, StartedAt: &now})
+		})
+		if r := p.do("POST", "/checks/runs/RUNX/cancel", nil, nil); r.Code != c.code {
+			t.Errorf("%v → %d %s", c.err, r.Code, r.Body)
+		}
+	}
+}
