@@ -1,0 +1,14 @@
++-o Root  <class IORegistryEntry, id 0x100000100, retain 36>
+  +-o AppleARMPE  <class AppleARMPE, id 0x100000110, registered, matched, active, busy 0 (0 ms), retain 40>
+    | {
+    |   "IOKitBuildVersion" = "Darwin Kernel Version 25.0.0"
+    | }
+    |
+    +-o IOHIDSystem  <class IOHIDSystem, id 0x1000004ab, registered, matched, active, busy 0 (3 ms), retain 14>
+    | | {
+    | |   "IOClass" = "IOHIDSystem"
+    | |   "HIDIdleTimeCapable" = Yes
+    | |   "HIDParameters" = {"HIDClickTime"=500000000,"HIDKeyRepeat"=83333333}
+    | |   "HIDIdleTime" = 169807541
+    | |   "HIDWaitCursorFrameInterval" = 33333333
+    | | }

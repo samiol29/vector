@@ -66,6 +66,7 @@ var rules = []rule{
 	{pkg: "ipc", noThirdParty: true, thirdPartyOK: []string{"golang.org/x/sys/unix"}, allowOnly: []string{"contract"}, why: "frame codec is shared by the shim and the daemon; x/sys is already a dependency of the SQLite driver and supplies flock, kinfo_proc and LOCAL_PEERCRED"},
 	{pkg: "hookshim", noThirdParty: true, thirdPartyOK: []string{}, allowOnly: []string{"ipc"}, why: "§17: hookshim imports only ipc frame types + stdlib (it runs on every hook event and must start fast)"},
 	{pkg: "apns", forbid: []string{"events", "sessions", "store", "notify", "liveactivity", "arbiter", "api"}, why: "§17: apns knows nothing about events; notify and liveactivity hand it fully formed requests"},
+	{pkg: "presence", noThirdParty: true, allowOnly: []string{}, why: "presence is a platform boundary (ioreg + marker file); the arbiter consumes it through an interface and it knows nothing about events, sessions or the API"},
 	{pkg: "api", forbid: []string{"store/writer"}, why: "§17: api never imports store write methods; it calls arbiter, checks, auth and notify services"},
 	{pkg: "auth/devicekey", forbid: []string{"store", "api", "arbiter"}, why: "signature verification is pure and testable without storage"},
 	{pkg: "auth", noThirdParty: true, forbid: []string{"api", "arbiter", "notify", "apns", "liveactivity", "sessions", "ingest", "presence"}, why: "auth verifies and records; the API and arbiter call it, never the reverse"},
