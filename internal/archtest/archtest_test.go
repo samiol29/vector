@@ -67,6 +67,7 @@ var rules = []rule{
 	{pkg: "hookshim", noThirdParty: true, thirdPartyOK: []string{}, allowOnly: []string{"ipc"}, why: "§17: hookshim imports only ipc frame types + stdlib (it runs on every hook event and must start fast)"},
 	{pkg: "apns", forbid: []string{"events", "sessions", "store", "notify", "liveactivity", "arbiter", "api"}, why: "§17: apns knows nothing about events; notify and liveactivity hand it fully formed requests"},
 	{pkg: "presence", noThirdParty: true, allowOnly: []string{}, why: "presence is a platform boundary (ioreg + marker file); the arbiter consumes it through an interface and it knows nothing about events, sessions or the API"},
+	{pkg: "gitc", noThirdParty: true, thirdPartyOK: []string{"golang.org/x/sys/unix"}, forbid: []string{"api", "arbiter", "auth", "notify", "apns", "liveactivity", "ingest", "ipc"}, why: "the git collector is a read-only collector: it is called by the daemon and never by the API, auth or arbiter, and nothing a device sends reaches it"},
 	{pkg: "api", forbid: []string{"store/writer"}, why: "§17: api never imports store write methods; it calls arbiter, checks, auth and notify services"},
 	{pkg: "auth/devicekey", forbid: []string{"store", "api", "arbiter"}, why: "signature verification is pure and testable without storage"},
 	{pkg: "auth", noThirdParty: true, forbid: []string{"api", "arbiter", "notify", "apns", "liveactivity", "sessions", "ingest", "presence"}, why: "auth verifies and records; the API and arbiter call it, never the reverse"},

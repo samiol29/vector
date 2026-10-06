@@ -29,4 +29,4 @@ make licenses vuln   # dependency licence allowlist; govulncheck
 
 Edit `schema/vector.schema.json`, run `make contracts`, commit the regenerated files. CI fails if they are stale.
 
-Documents: [vector-spec.md](vector-spec.md) (locked architecture), [api.md](api.md), [arbiter.md](arbiter.md), [presence.md](presence.md), [events.md](events.md), [verification.md](verification.md).
+Documents: [vector-spec.md](vector-spec.md) (locked architecture), [api.md](api.md), [arbiter.md](arbiter.md), [git.md](git.md), [presence.md](presence.md), [events.md](events.md), [verification.md](verification.md).

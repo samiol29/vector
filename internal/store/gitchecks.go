@@ -296,3 +296,30 @@ func (checkRuns) Prune(ctx context.Context, q Querier, beforeMs int64, keepPerCh
 	}
 	return res.RowsAffected()
 }
+
+// SetError records why collection failed without touching the last good state or its collected_at, so a failure is
+// visible next to how old the data is. If no state exists yet, an all-zero row carrying the error is created (the
+// error, not the zeros, is what a client shows).
+func (gitStates) SetError(ctx context.Context, q Querier, repoID, msg string, at int64) error {
+	res, err := q.ExecContext(ctx, `UPDATE git_states SET error=? WHERE repository_id=?`, msg, repoID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		return nil
+	}
+	_, err = q.ExecContext(ctx, `INSERT INTO git_states(repository_id,staged,unstaged,untracked,conflicted,changed_files,recent_commits,collected_at,error) VALUES(?,0,0,0,0,'[]','[]',?,?)`, repoID, at, msg)
+	return err
+}
+
+// SetPR replaces the gh pull-request summary (nil clears it) and the error column's gh share is the caller's concern.
+func (gitStates) SetPR(ctx context.Context, q Querier, repoID string, prJSON *string) error {
+	_, err := q.ExecContext(ctx, `UPDATE git_states SET pr=? WHERE repository_id=?`, nstr(prJSON), repoID)
+	return err
+}
+
+// SetErrorOnly sets or clears the error column of an existing row (a gh failure or recovery).
+func (gitStates) SetErrorOnly(ctx context.Context, q Querier, repoID string, msg *string) error {
+	_, err := q.ExecContext(ctx, `UPDATE git_states SET error=? WHERE repository_id=?`, nstr(msg), repoID)
+	return err
+}
