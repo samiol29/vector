@@ -18,3 +18,9 @@ xcuserdata/
 *.xcuserstate
 # Phase 0 throwaway outputs
 spike/phase0/ios/build/
+
+# iOS
+ios/Local.xcconfig
+xcuserdata/
+*.xcuserstate
+ios/build/

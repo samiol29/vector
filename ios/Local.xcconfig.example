@@ -1,0 +1,4 @@
+// Copy to Local.xcconfig (ignored by git). Free Personal Team: your Team ID is in Xcode → Settings → Accounts.
+DEVELOPMENT_TEAM = XXXXXXXXXX
+// Free teams must use a unique bundle id; change this if Xcode says the identifier is unavailable.
+// PRODUCT_BUNDLE_IDENTIFIER = dev.yourname.vector

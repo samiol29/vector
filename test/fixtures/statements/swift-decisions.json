@@ -1,0 +1,4 @@
+{
+  "plain": "{\"challenge\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"device_id\":\"dev1\",\"input_hash\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"issued_at\":1790000000,\"key\":\"approval\",\"kind\":\"allow_once\",\"request_id\":\"p1\",\"typ\":\"vector.decision\",\"v\":1}",
+  "with_note": "{\"challenge\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"device_id\":\"dev1\",\"input_hash\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"issued_at\":1790000000,\"key\":\"device\",\"kind\":\"deny\",\"note_sha256\":\"sha256:8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4\",\"request_id\":\"p1\",\"typ\":\"vector.decision\",\"v\":1}"
+}

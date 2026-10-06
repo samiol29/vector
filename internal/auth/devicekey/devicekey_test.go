@@ -295,3 +295,25 @@ func FuzzParseDecisionStatement(f *testing.F) {
 		}
 	})
 }
+
+// The bytes the iOS app produces (VectorKit `Statements.decision`) must parse under the strict server parser.
+func TestSwiftDecisionStatementsParse(t *testing.T) {
+	b, err := os.ReadFile("../../../test/fixtures/statements/swift-decisions.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]string
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	for name, stmt := range m {
+		st, err := devicekey.ParseDecisionStatement([]byte(stmt))
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if st.RequestID != "p1" || st.DeviceID != "dev1" || st.Challenge != strings.Repeat("A", 43) || st.IssuedAt != 1790000000 {
+			t.Errorf("%s: %+v", name, st)
+		}
+	}
+}
