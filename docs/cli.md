@@ -23,7 +23,7 @@ accepts a command string. Errors go to stderr, results to stdout; `--json` exist
 | `vector uninstall [--purge]` | Unloads launchd, removes exactly the hook entries naming the installed binary, the LaunchAgent file (only if it is Vector's) and Vector's own Serve route. Keeps data and Keychain items unless `--purge`, which deletes only files Vector created (no recursion, symlinks never followed) and refuses a directory that does not look like a Vector data directory. Safe when nothing is installed. |
 | `vector status [--json]` | Daemon, config, socket, API, launchd, hooks, Tailscale, APNs, devices, audit and every health component. Read-only; exit 3 when the daemon is not running. |
 | `vector doctor [--json]` | Deeper checks with a fix for each failure: binary, data dir permissions, config, launchd, daemon, hooks (`disableAllHooks`), database integrity, audit signatures, Keychain round trip, plaintext secrets, APNs key self-test (and a request to Apple when `[apns]` is configured), Tailscale (service, connection, **standard control plane**, MagicDNS, HTTPS certificate, Serve, **Funnel must be off**). |
-| `vector pair [--scopes a,b] [--json]` | Issues a 5-minute single-use pairing code through the auth service (audited). |
+| `vector pair [--scopes a,b] [--no-qr] [--json]` | Issues a 5-minute single-use pairing code through the auth service (audited) and draws it as a QR code (`vector://pair?u=<https address>&c=<code>`, no key or token). |
 | `vector rekey <device-id>` | Issues a code letting a paired device replace its approval key (spec's `pair --rekey-approval`). |
 | `vector revoke [--reason T] <device-id>` | Revokes the device's keys, tokens, push registrations and push key (spec's `devices revoke`). New requests are refused at once. |
 | `vector apns import --env production\|sandbox [--keep] AuthKey_X.p8` | Validates the key (P-256, signs a test token), stores it in the Keychain only, audits the import (no key material), deletes the file unless `--keep`, and tells a running daemon to pick it up. Needs an `[apns]` section whose key id matches the file name. |
@@ -60,7 +60,8 @@ on. None of these affects hooks, storage, git, checks or permissions. Vector nev
 - **APNs**: on a free Apple Personal Team there is no `.p8`; leave `[apns]` out. Health reports APNs *unsupported* (normal) and nothing else
   is affected. With a paid account add `[apns]` and run `vector apns import`; no architecture change is needed.
 
-## Not implemented here
+## Pairing QR
 
-No QR image for pairing (the app, Phase 15, defines the payload); `vector pair` prints the code and the Mac's address. No iOS behaviour is
-claimed by this phase.
+`vector pair` draws the pairing payload `vector://pair?u=<https address>&c=<code>` as a QR code (an in-tree encoder, `internal/qr`;
+decoded successfully by Apple's CoreImage across payload sizes). It carries the address and the one-time code only: never a key, token or
+push secret. `--no-qr` suppresses it; `--json` includes the `uri`.

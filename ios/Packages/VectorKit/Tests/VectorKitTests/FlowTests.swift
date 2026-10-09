@@ -270,7 +270,7 @@ struct DecisionTests {
 
 @MainActor struct StoreTests {
     final class Sink: AlertSink, @unchecked Sendable {
-        let lock = NSLock(); var requested: [String] = []; var resolved: [String] = []
+        let lock = NSLock(); var requested: [String] = []; var resolved: [String] = []; var turns: [String] = []
         func permissionRequested(_ p: Permission) async {
             lock.withLock { requested.append(p.id) }
         }
@@ -279,7 +279,9 @@ struct DecisionTests {
             lock.withLock { resolved.append(id) }
         }
 
-        func turnCompleted(sessionTitle _: String?) async {}
+        func turnCompleted(sessionID: String, sessionTitle _: String?) async {
+            lock.withLock { turns.append(sessionID) }
+        }
     }
 
     func make(_ t: FakeTransport) async throws -> (AppStore, UserDefaults, Sink) {
@@ -329,6 +331,25 @@ struct DecisionTests {
         await until("capabilities") { t.count("PUT /api/v1/push/capabilities") >= 1 }
         let c = try decodeBody(t.requests(for: "PUT /api/v1/push/capabilities")[0], Capabilities.self)
         #expect(c.foregroundStream && !c.apnsRegistered && !c.remoteActivityAvailable && !c.activitiesEnabled && !c.timeSensitiveAllowed)
+        store.stop()
+    }
+
+    @Test func onlyFreshTurnsAlertAndReplayedHistoryIsSilent() async throws {
+        let t = FakeTransport()
+        let (store, _, sink) = try await make(t)
+        t.json("GET /api/v1/snapshot", snapshotJSON(seq: 1))
+        let old = eventLine(2, "turn.completed").map { $0.replacingOccurrences(of: "2026-10-06T08:00:00.000Z", with: "2020-01-01T00:00:00.000Z") }
+        t.streamLines = [
+            old + eventLine(3, "turn.completed").map { $0.replacingOccurrences(
+                of: "2026-10-06T08:00:00.000Z",
+                with: Timestamp(Date()).date.formatted(.iso8601.year().month().day().time(includingFractionalSeconds: true).timeZone(separator: .omitted))
+            ) },
+            []
+        ]
+        await store.start()
+        await until("seq 3") { store.lastSeq == 3 }
+        await until("one alert") { sink.lock.withLock { sink.turns.count == 1 } }
+        #expect(sink.lock.withLock { sink.turns } == ["s1"])
         store.stop()
     }
 
@@ -386,6 +407,51 @@ struct DecisionTests {
         #expect(AppStore.backoff(1) == 1 && AppStore.backoff(2) == 2 && AppStore.backoff(4) == 8 && AppStore.backoff(50) == 30)
     }
 
+    final class Pace: Pacing, @unchecked Sendable {
+        let lock = NSLock(); var waits: [Double] = []
+        func sleep(_ seconds: Double) async {
+            lock.withLock { waits.append(seconds) }; await Task.yield()
+        }
+    }
+
+    @Test func rateLimitingHonoursRetryAfterAndShowsAQuietState() async throws {
+        let t = FakeTransport()
+        t.json("POST /api/v1/auth/pair", #"{"device_id":"dev1","scopes":["observe","approve"],"push_key":"cGs="}"#)
+        t.json("POST /api/v1/auth/challenge", #"{"challenge":"c","expires_at":"2026-10-06T08:01:00.000Z"}"#)
+        t.json("POST /api/v1/auth/session", #"{"access_token":"vtk","expires_at":"2099-01-01T00:00:00.000Z"}"#)
+        let auth = SessionAuth(storage: MemorySecretStorage(), keys: TestKeys(), transport: t)
+        _ = try await auth.pair(endpoint: "mac.ts.net", code: "ABCDE12345", device: device)
+        let pace = Pace()
+        let store = try AppStore(auth: auth, defaults: #require(UserDefaults(suiteName: "vk.test.\(UUID().uuidString)")), pacing: pace)
+        t.on("GET /api/v1/snapshot", .init(status: 429, headers: ["Retry-After": "42"]))
+        await store.start()
+        await until("rate limited") { store.connection == .offline(.rateLimited(retryAfter: 42)) }
+        await until("a wait") { pace.lock.withLock { !pace.waits.isEmpty } }
+        #expect(pace.lock.withLock { pace.waits[0] } >= 42, "Retry-After must be honoured, not the 1 s backoff")
+        #expect(ConnectionPresentation.make(store.connection)?.severity == .info)
+        store.stop()
+    }
+
+    @Test func surfaceSnapshotsAreWrittenFromTheAuthoritativeState() async throws {
+        let t = FakeTransport()
+        t.json("POST /api/v1/auth/pair", #"{"device_id":"dev1","scopes":["observe","approve"],"push_key":"cGs="}"#)
+        t.json("POST /api/v1/auth/challenge", #"{"challenge":"c","expires_at":"2026-10-06T08:01:00.000Z"}"#)
+        t.json("POST /api/v1/auth/session", #"{"access_token":"vtk","expires_at":"2099-01-01T00:00:00.000Z"}"#)
+        let auth = SessionAuth(storage: MemorySecretStorage(), keys: TestKeys(), transport: t)
+        _ = try await auth.pair(endpoint: "mac.ts.net", code: "ABCDE12345", device: device)
+        let mem = MemorySnapshotStore()
+        let store = try AppStore(auth: auth, defaults: #require(UserDefaults(suiteName: "vk.test.\(UUID().uuidString)")), pacing: ImmediatePacing(),
+                                 surface: { snap, _, _ in try? mem.write(snap) })
+        t.json("GET /api/v1/snapshot", snapshotJSON(seq: 4, pending: "[\(permissionJSON())]"))
+        t.streamLines = [[]]
+        await store.start()
+        await until("surface written") { mem.read().approvals == 1 }
+        #expect(mem.read().lastSeq == 4)
+        store.stop()
+        await until("offline written") { mem.read().link == .offline }
+        #expect(mem.read().approvals == 1, "the last known counts stay, marked offline, never relabelled live")
+    }
+
     @Test func revocationStopsTheLoopAndRequiresPairingAgain() async throws {
         let t = FakeTransport()
         let (store, _, _) = try await make(t)
@@ -422,6 +488,35 @@ struct DecisionTests {
         let hb = try #require(store.lastHeartbeat)
         #expect(store.liveness(at: hb.addingTimeInterval(19)) == .live)
         #expect(store.liveness(at: hb.addingTimeInterval(46)) == .stale)
+        store.stop()
+    }
+}
+
+@MainActor struct BurstTests {
+    final class Slow: Pacing, @unchecked Sendable {
+        func sleep(_ seconds: Double) async {
+            try? await Task.sleep(for: .milliseconds(seconds >= 1 ? 120 : 1))
+        }
+    }
+
+    @Test func aBacklogOfEventsCostsAFewSnapshotFetchesNotOnePerEvent() async throws {
+        let t = FakeTransport()
+        t.json("POST /api/v1/auth/pair", #"{"device_id":"dev1","scopes":["observe","approve"],"push_key":"cGs="}"#)
+        t.json("POST /api/v1/auth/challenge", #"{"challenge":"c","expires_at":"2026-10-06T08:01:00.000Z"}"#)
+        t.json("POST /api/v1/auth/session", #"{"access_token":"vtk","expires_at":"2099-01-01T00:00:00.000Z"}"#)
+        let auth = SessionAuth(storage: MemorySecretStorage(), keys: TestKeys(), transport: t)
+        _ = try await auth.pair(endpoint: "mac.ts.net", code: "ABCDE12345", device: device)
+        let store = try AppStore(auth: auth, defaults: #require(UserDefaults(suiteName: "vk.test.\(UUID().uuidString)")), pacing: Slow())
+        t.on("GET /api/v1/snapshot", .init(status: 200, body: Data(snapshotJSON(seq: 1).utf8)), .init(status: 200, body: Data(snapshotJSON(seq: 201).utf8)))
+        t.streamLines = [(2 ... 201).flatMap { eventLine(Int64($0), "git.changed") }, []]
+        await store.start()
+        for _ in 0 ..< 2000 where store.lastSeq < 201 {
+            try? await Task.sleep(for: .milliseconds(2))
+        }
+        try? await Task.sleep(for: .milliseconds(300))
+        #expect(store.lastSeq == 201)
+        let fetches = t.count("GET /api/v1/snapshot")
+        #expect(fetches <= 6, "200 events produced \(fetches) snapshot fetches")
         store.stop()
     }
 }

@@ -18,6 +18,7 @@ struct SettingsView: View {
                 thisPhone
                 security
                 notifications
+                capabilitiesSection
                 diagnostics
                 unpair
             }
@@ -67,6 +68,30 @@ struct SettingsView: View {
         } header: { Text("Notifications") } footer: {
             Text(
                 "Alerts appear while Vector is open or just after you leave it. Remote push and Live Activities need a paid Apple Developer account and are not available with a free Personal Team."
+            )
+        }
+    }
+
+    private var capabilitiesSection: some View {
+        Section {
+            CapabilityRow(title: "Alerts", status: model.capabilities.alerts, local: "Local notifications", missing: "Notifications are off")
+            CapabilityRow(
+                title: "Live Activity",
+                status: model.capabilities.liveActivity,
+                local: "Local activity while Vector runs",
+                missing: "Live Activities are off"
+            )
+            CapabilityRow(
+                title: "Remote push (APNs)",
+                status: model.capabilities.remotePush,
+                local: "",
+                missing: model.remotePushInProfile ? "Not enabled in this build" : "Not in this provisioning profile"
+            )
+            CapabilityRow(title: "Time Sensitive alerts", status: model.capabilities.timeSensitive, local: "", missing: "Not in this provisioning profile")
+        } header: { Text("Capabilities") } footer: {
+            Text(
+                // swiftlint:disable:next line_length
+                "A free Apple Personal Team has no remote push, no remote Live Activity updates and no Time Sensitive alerts. Vector works fully without them; closed-app alerts come from Claude Code's own Remote Control push."
             )
         }
     }
@@ -125,5 +150,22 @@ struct GroupResult: View {
         let icon: String = ok ? "checkmark.circle" : "xmark.circle"
         let color: Color = ok ? .green : .red
         Label(text, systemImage: icon).foregroundStyle(color)
+    }
+}
+
+struct CapabilityRow: View {
+    let title: String
+    let status: CapabilityStatus
+    let local: String
+    let missing: String
+
+    var body: some View {
+        LabeledContent(title) {
+            switch status {
+            case .available: Text("Available").foregroundStyle(.green)
+            case .localOnly: Text(local).foregroundStyle(.secondary)
+            case .unsupportedByProfile: Text(missing).foregroundStyle(.secondary)
+            }
+        }
     }
 }

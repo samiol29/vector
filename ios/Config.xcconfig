@@ -1,5 +1,5 @@
 // Shared build settings. Signing is per developer: copy Local.xcconfig.example to Local.xcconfig (git-ignored) and set your team.
-PRODUCT_BUNDLE_IDENTIFIER = dev.samiol29.vector
+APP_BUNDLE_ID = dev.samiol29.vector
 MARKETING_VERSION = 0.1.0
 CURRENT_PROJECT_VERSION = 1
 IPHONEOS_DEPLOYMENT_TARGET = 18.0

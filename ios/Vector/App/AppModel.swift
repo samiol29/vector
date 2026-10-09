@@ -18,6 +18,9 @@ final class AppModel {
     let notifier: Notifier
     let keychain: KeychainStorage
     let appGroup = AppGroupStore(groupID: Configuration.appGroup)
+    let sink: SurfaceSink
+    var capabilities = DeviceCapabilities.none
+    var remotePushInProfile = false
 
     var pairing: PairingPhase = .idle
     var isPaired = false
@@ -32,9 +35,14 @@ final class AppModel {
         auth = SessionAuth(storage: keychain, keys: SecureEnclaveKeyFactory(), transport: transport)
         let notifier = Notifier()
         self.notifier = notifier
-        store = AppStore(auth: auth, alerts: notifier, notificationsAuthorized: { await notifier.refreshAuthorization() })
+        let sink = SurfaceSink(macName: "Mac")
+        self.sink = sink
+        store = AppStore(auth: auth, alerts: notifier, capabilities: { await DeviceCapabilitiesProvider.current() },
+                         surface: { snap, daemon, mode in await sink.handle(snap, daemon: daemon, mode: mode) })
         decisions = DecisionService(auth: auth)
         notifier.handler = { [weak self] id, kind in await self?.actOnNotification(id: id, kind: kind) }
+        notifier.onOpenLink = { url in Task { @MainActor in Router.shared.open(url) } }
+        notifier.onOpenPermission = { id in Task { @MainActor in Router.shared.route(.permission(id: id)) } }
     }
 
     func bootstrap() async {
@@ -42,9 +50,15 @@ final class AppModel {
             isPaired = true; deviceID = p.deviceID; endpointHost = p.endpoint.host
         }
         notificationsAuthorized = await notifier.refreshAuthorization()
+        await refreshCapabilities()
         if isPaired {
             await store.start()
         }
+    }
+
+    func refreshCapabilities() async {
+        capabilities = await DeviceCapabilitiesProvider.current()
+        remotePushInProfile = ProvisioningProfile.load().allowsRemotePush
     }
 
     func requestNotifications() async {
@@ -77,6 +91,7 @@ final class AppModel {
     func unpair() async {
         await auth.unpair()
         await store.didUnpair()
+        await sink.endAll()
         isPaired = false; deviceID = nil; endpointHost = nil
     }
 
@@ -137,6 +152,7 @@ final class AppModel {
         case .active:
             endGrace()
             notificationsAuthorized = await notifier.refreshAuthorization()
+            await refreshCapabilities()
             if isPaired {
                 await store.foreground()
             }

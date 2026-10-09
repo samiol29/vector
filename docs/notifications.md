@@ -30,5 +30,5 @@ Lifecycle (§13.3): **start** by push-to-start when the owner is away, activitie
 
 ## Deferred
 
-* **Phases 14, 15, 15b (iOS):** `AppStore`, local notifications and their categories/actions, the background Deny, the local Live Activity, widgets and the `snapshot.json` App Group file, the Notification Service Extension, reconciliation on foreground, background refresh. Physical iPhone 12 validation belongs with them (spec §20.2), and APNs behaviour stays BLOCKED on the free team.
+* **Phases 14, 15, 15b (iOS), now delivered:** see `docs/ios.md`. Originally deferred: `AppStore`, local notifications and their categories/actions, the background Deny, the local Live Activity, widgets and the `snapshot.json` App Group file, the Notification Service Extension, reconciliation on foreground, background refresh. Physical iPhone 12 validation belongs with them (spec §20.2), and APNs behaviour stays BLOCKED on the free team.
 * **Phase 13 (daemon wiring):** constructing these services from `config.toml` (`[apns]`, `[notifications]`, `[live_activity]`), importing the `.p8` into the Keychain, registering `notify.Service` as the arbiter/checks `Notifier` and an event observer, forwarding `OnPresence`/`OnCapabilities`/`OnDeviceRevoked`, calling `Refresh` on session and permission changes, and the APNs/Live Activity blocks of `/health`.

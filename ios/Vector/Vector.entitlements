@@ -3,8 +3,8 @@
 <plist version="1.0">
 <dict>
 	<key>com.apple.security.application-groups</key>
-	<array><string>group.$(PRODUCT_BUNDLE_IDENTIFIER)</string></array>
+	<array><string>group.$(APP_BUNDLE_ID)</string></array>
 	<key>keychain-access-groups</key>
-	<array><string>$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)</string></array>
+	<array><string>$(AppIdentifierPrefix)$(APP_BUNDLE_ID)</string></array>
 </dict>
 </plist>

@@ -38,4 +38,29 @@ struct AppUnitTests {
             #expect(SecureEnclaveKeyFactory().hardwareBacked)
         #endif
     }
+
+    @MainActor @Test func routerAcceptsOnlyTheClosedLinkSetAndPairingOnlyPrefills() throws {
+        let r = Router()
+        try r.open(#require(URL(string: "vector://inbox")))
+        #expect(r.consume() == .inbox)
+        try r.open(#require(URL(string: "https://evil.example/inbox")))
+        try r.open(#require(URL(string: "vector://shell/ls")))
+        try r.open(#require(URL(string: "vector://permissions/not-an-id")))
+        #expect(r.pending == nil)
+        try r.open(#require(URL(string: "vector://pair?u=https://mac.ts.net&c=ABCDE12345")))
+        #expect(r.pending == nil && r.pairingPrefill?.code == "ABCDE12345") // never pairs by itself
+        try r.open(#require(URL(string: "vector://pair?u=http://mac.ts.net&c=ABCDE12345")))
+        #expect(r.pairingPrefill?.endpoint.origin.scheme == "https")
+    }
+
+    @Test func theProvisioningProfileOfAFreeTeamHasNoRemotePush() {
+        let p = ProvisioningProfile(entitlements: ["application-identifier": "X.dev.samiol29.vector"])
+        #expect(!p.allowsRemotePush && !p.allowsTimeSensitive)
+        #expect(ProvisioningProfile(entitlements: ["aps-environment": "development"]).allowsRemotePush)
+    }
+
+    @Test func extensionsShareTheAppGroupAndTheirBundleIdsAreDerived() {
+        #expect(AppIdentity.appGroup == "group." + AppIdentity.bundleID)
+        #expect(!AppIdentity.bundleID.isEmpty)
+    }
 }

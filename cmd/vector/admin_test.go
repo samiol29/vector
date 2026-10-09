@@ -53,6 +53,11 @@ func TestPairIssuesAShortLivedAuditedCode(t *testing.T) {
 	if c1 == "" {
 		t.Fatalf("no code in:\n%s", out)
 	}
+	// the QR carries the address and the one-time code only
+	mustContain(t, "pair", out, "\x1b[", "Scan this in the Vector app")
+	if code, out2, _ := r.do((*app).cmdPair, "--no-qr"); code != 0 || strings.Contains(out2, "\x1b[") {
+		t.Fatalf("--no-qr: %d %q", code, out2)
+	}
 	// JSON form, restricted scopes
 	code, out, _ = r.do((*app).cmdPair, "--json", "--scopes", "observe")
 	var doc struct {
@@ -60,14 +65,15 @@ func TestPairIssuesAShortLivedAuditedCode(t *testing.T) {
 		ExpiresAt string   `json:"expires_at"`
 		Scopes    []string `json:"scopes"`
 		URL       string   `json:"url"`
+		URI       string   `json:"uri"`
 	}
-	if code != 0 || json.Unmarshal([]byte(out), &doc) != nil || len(doc.Code) != 10 || len(doc.Scopes) != 1 || doc.Scopes[0] != "observe" || doc.URL == "" || doc.ExpiresAt == "" {
+	if code != 0 || json.Unmarshal([]byte(out), &doc) != nil || doc.URI != "vector://pair?u=https%3A%2F%2Fmac.tail1234.ts.net&c="+doc.Code || len(doc.Code) != 10 || len(doc.Scopes) != 1 || doc.Scopes[0] != "observe" || doc.URL == "" || doc.ExpiresAt == "" {
 		t.Fatalf("%d %s", code, out)
 	}
 	if strings.ReplaceAll(c1, "-", "") == doc.Code {
 		t.Fatal("two codes were identical")
 	}
-	if n := r.auditRows(`action='auth.code_issued' AND actor_kind='cli'`); n != 2 {
+	if n := r.auditRows(`action='auth.code_issued' AND actor_kind='cli'`); n != 3 {
 		t.Fatalf("audit rows for issued codes: %d", n)
 	}
 	// the code itself is never stored in the audit trail

@@ -6,6 +6,7 @@ struct RootView: View {
     @Environment(AppStore.self) private var store
     @State private var tab = Tab.sessions
     @State private var openPermission: String?
+    private let router = Router.shared
 
     enum Tab: Hashable { case sessions, approvals, health, settings }
 
@@ -24,13 +25,25 @@ struct RootView: View {
                 .safeAreaInset(edge: .top, spacing: 0) { ConnectionBanner() }
             }
         }
-        .onAppear {
-            model.notifier.onOpenPermission = { id in Task { @MainActor in tab = .approvals; openPermission = id } }
-        }
+        .onOpenURL { router.open($0) }
+        .onChange(of: router.pending) { _, link in navigate(link) }
         .onChange(of: store.connection) { _, newValue in
             if newValue == .authRequired {
                 Task { await model.handleAuthRequired() }
             }
+        }
+        .task { navigate(router.pending) }
+    }
+
+    /// Only the closed `DeepLink` set reaches here (widgets, notifications, intents).
+    private func navigate(_ link: DeepLink?) {
+        guard let link = router.consume() ?? link, model.isPaired else { return }
+        switch link {
+        case .inbox: tab = .approvals
+        case .sessions: tab = .sessions
+        case .health: tab = .health
+        case let .permission(id): tab = .approvals; openPermission = id
+        case .pair: break
         }
     }
 }
@@ -41,33 +54,23 @@ struct ConnectionBanner: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 5)) { ctx in
             let state = store.liveness(at: ctx.date)
-            if let (text, color) = Self.describe(state) {
-                Text(text)
+            if let p = ConnectionPresentation.make(state, attempts: store.reconnectAttempts) {
+                Text(p.text)
                     .font(.footnote.weight(.semibold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
-                    .background(color.opacity(0.18))
-                    .foregroundStyle(color)
-                    .accessibilityLabel("Connection: \(text)")
+                    .background(color(p).opacity(0.18))
+                    .foregroundStyle(color(p))
+                    .accessibilityLabel("Connection: \(p.text)")
             }
         }
     }
 
-    static func describe(_ s: ConnectionState) -> (String, Color)? {
-        switch s {
-        case .live: nil
-        case .connecting: ("Connecting to your Mac…", .secondary)
-        case .stale: ("No heartbeat from your Mac. It may be asleep.", .orange)
-        case .authRequired: ("This iPhone needs to be paired again.", .red)
-        case .unpaired: nil
-        case let .offline(r):
-            switch r {
-            case .noNetwork: ("No network. Showing the last known state.", .orange)
-            case .macUnreachable: ("Can't reach your Mac. Check Tailscale on both devices.", .orange)
-            case .daemonUnavailable: ("The Vector daemon is unavailable.", .orange)
-            case .secureConnection: ("Secure connection to your Mac failed.", .red)
-            case let .server(c): ("Your Mac reported an error (\(c)).", .orange)
-            }
+    private func color(_ p: ConnectionPresentation) -> Color {
+        switch p.severity {
+        case .none, .info: .secondary
+        case .warning: .orange
+        case .error: .red
         }
     }
 }

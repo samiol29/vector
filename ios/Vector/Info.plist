@@ -12,6 +12,9 @@
 	<key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>AppIdentifierPrefix</key><string>$(AppIdentifierPrefix)</string>
+	<key>VectorAppBundleID</key><string>$(APP_BUNDLE_ID)</string>
+	<key>NSSupportsLiveActivities</key><true/>
+	<key>NSCameraUsageDescription</key><string>Vector uses the camera only to scan the pairing QR code shown by `vector pair` on your Mac.</string>
 	<key>LSRequiresIPhoneOS</key><true/>
 	<key>NSFaceIDUsageDescription</key><string>Vector asks for Face ID to confirm that you are approving a Claude Code permission request.</string>
 	<key>UILaunchScreen</key><dict/>

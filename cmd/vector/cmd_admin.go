@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	neturl "net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	"github.com/samiol29/vector/internal/checks"
 	"github.com/samiol29/vector/internal/config"
 	"github.com/samiol29/vector/internal/contract"
+	"github.com/samiol29/vector/internal/qr"
 	"github.com/samiol29/vector/internal/store"
 )
 
@@ -80,8 +82,9 @@ func parseScopes(s string) ([]contract.Scope, error) {
 
 func (a *app) cmdPair(args []string) int {
 	var scopes string
-	var asJSON bool
+	var asJSON, noQR bool
 	fs, ok := a.flags("pair", args, func(fs *flagSet) {
+		fs.BoolVar(&noQR, "no-qr", false, "do not draw the QR code")
 		fs.StringVar(&scopes, "scopes", "", "comma-separated scopes: observe,approve,checks,admin (default: all four)")
 		fs.BoolVar(&asJSON, "json", false, "print JSON")
 	})
@@ -106,8 +109,9 @@ func (a *app) cmdPair(args []string) int {
 		return exitFail
 	}
 	url := a.baseURL(ctx, cfg)
+	uri := pairURI(url, issued.Code)
 	if asJSON {
-		a.printJSON(map[string]any{"code": issued.Code, "expires_at": issued.ExpiresAt.UTC().Format(contract.TimeLayout), "scopes": issued.Scopes, "url": url})
+		a.printJSON(map[string]any{"code": issued.Code, "expires_at": issued.ExpiresAt.UTC().Format(contract.TimeLayout), "scopes": issued.Scopes, "url": url, "uri": uri})
 		return exitOK
 	}
 	fmt.Fprintf(a.out, "Pairing code: %s\n", spaced(issued.Code))
@@ -115,8 +119,25 @@ func (a *app) cmdPair(args []string) int {
 	if url != "" {
 		fmt.Fprintf(a.out, "Mac address:  %s\n", url)
 	}
-	fmt.Fprintln(a.out, "Enter the code in the Vector app on your phone.")
+	if uri != "" {
+		if m, err := qr.Encode([]byte(uri)); err == nil && !noQR {
+			fmt.Fprintln(a.out)
+			fmt.Fprint(a.out, m.ANSI())
+			fmt.Fprintln(a.out, "Scan this in the Vector app (Pair → Scan QR), or enter the address and code by hand.")
+		}
+	} else {
+		fmt.Fprintln(a.out, "Enter the code in the Vector app on your phone.")
+	}
 	return exitOK
+}
+
+// pairURI is the pairing bootstrap the app scans: the Mac's https address and the one-time code, nothing else
+// (no key, no token). The app validates it with the same rules as the manual form.
+func pairURI(baseURL, code string) string {
+	if baseURL == "" {
+		return ""
+	}
+	return "vector://pair?u=" + neturl.QueryEscape(baseURL) + "&c=" + code
 }
 
 func spaced(code string) string {

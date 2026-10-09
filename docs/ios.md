@@ -65,3 +65,35 @@ Extension, widgets and Live Activities need a paid Apple Developer account and a
 - *Approvals stopped working after a Face ID change*: `vector rekey <device-id>`, then Settings → Re-key approval key.
 - *App won't launch after a week*: the free development profile expired; reinstall.
 - *Clock error on approve*: set date & time to automatic (decisions are valid only within two minutes of the Mac's clock).
+
+## Phase 15b: device surfaces
+
+| Surface | Implementation | Notes |
+|---|---|---|
+| Shared snapshot | `SurfaceSnapshot` (`snapshot.json` in `<App Group>/Library/`) written atomically by the app (and the notification extension for counts) | Counts, a link state, a health word and one label (≤ 40 chars, control characters stripped). ≤ 4 KB; missing, oversized or corrupt reads as *offline*. No transcript, prompt, command, path, token or key can be represented. |
+| Widgets | `VectorWidgets`: `systemSmall`, `accessoryRectangular`, `accessoryInline`; `WidgetPresentation` holds the rules | Read only the snapshot (no network, Keychain or keys). Anything not confirmed live says "as of hh:mm"; older than 30 min is *stale*. Timeline: now, when "live" lapses, when "stale" starts, then a 15 min reload. Not remotely pushed (free team). |
+| Live Activity | `VectorAttributes` (content state is the daemon's `LiveActivityContentState`), `ContentStateBuilder` (the daemon's rules: ≤ 3 rows, most urgent first, labels per privacy mode, 40 chars), `LiveActivityManager` | Local lifecycle only: one activity (duplicates ended), update on change at most every 5 s plus a 4 min heartbeat, stale-date now + 6 min, end after 10 idle minutes, user dismissal honoured until something is live again, rotate at 7 h 45 min. Reconciled on every foreground. Revocation/unpair ends it. |
+| Notification Service Extension | `VectorNotificationService` + `PushDecryptor` (AES-256-GCM, AAD `vector-push-v1|<device id>`, tested against the Go-produced vectors) | Built and signed, **idle on this free team** (no remote alerts arrive). Fails closed: any problem leaves the placeholder. Reads the push key from the shared Keychain group; never logs or stores plaintext; only writes the count snapshot. Links must be `vector://` deep links. |
+| Local notifications | `Notifier` | Categories: Deny and Deny + stop (device key, no Face ID), Review. **No Allow action exists.** One alert per request (dedupe), stale ones removed on every reconcile, replayed history is silent, "finished" replaces per session. |
+| Deep links | `DeepLink`: `vector://inbox`, `sessions`, `health`, `permissions/<ULID>`, `pair?u=&c=` | Closed set; pairing only pre-fills the form. |
+| App Intents | *Open approvals*, *Open sessions* (navigation only) | Deliberately minimal: a shortcut cannot host the full request and Face ID, so there is no approve/deny/command/prompt intent. |
+| QR pairing | `vector pair` draws `vector://pair?u=<https address>&c=<code>` (Go encoder `internal/qr`); the app scans it with AVFoundation (Apple frameworks) | Payload is the address and the one-time code only. It pre-fills the normal form; pairing, Face ID and key creation are unchanged. Use the scanner inside Vector: the system Camera does not recognise the `vector://` scheme. |
+| Connection UX | `ConnectionPresentation`, `AppStore` | "Vector is reconnecting" rather than transport errors; `Retry-After` honoured; backoff 1–30 s; the snapshot refetch is debounced (1 s) so an event backlog costs one request, not one per event. |
+| Capabilities | `DeviceCapabilitiesProvider`, `ProvisioningProfile` | Reported to the daemon and shown in Settings: local vs unsupported-by-profile. The remote path (device-token registration, push-to-start) is an interface only. |
+
+### Free Personal Team: what stays unavailable
+
+Remote push (APNs), remote Live Activity updates and push-to-start, Time Sensitive notifications, and therefore any alert while the app is closed. Widgets
+and the Live Activity refresh only while the app runs (or from the last snapshot); the Lock Screen shows what it last knew with its time.
+Closed-app alerts come from Claude Code's own Remote Control push.
+
+### Troubleshooting additions
+
+- *Banner Deny did nothing*: the app must be reachable (open or just left); `vector status` shows the daemon, and a `rate_limited` row in `vector audit export` means the phone was refetching too fast (fixed by the debounce).
+- *Widget says "as of"*: the app has not confirmed the Mac recently; open Vector.
+- *Live Activity missing*: Settings → Face ID & Passcode / Vector → Live Activities must be on; it starts when a session is live and the app is open.
+
+### Not implemented (by decision)
+
+- `BGAppRefreshTask` background refresh (the spec's opportunistic snapshot fetch): no background execution beyond the short grace iOS gives after leaving the app.
+- Remote Live Activity start/update tokens and APNs registration (paid team): represented by `ActivityDriver`, `DeviceCapabilities` and the daemon's existing `/push/*` routes, not wired.

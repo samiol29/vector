@@ -11,15 +11,19 @@ public enum ConnectionState: Equatable, Sendable {
 }
 
 public enum OfflineReason: Equatable, Sendable {
-    case noNetwork, macUnreachable, daemonUnavailable, secureConnection(String), server(Int)
+    case noNetwork, macUnreachable, daemonUnavailable, secureConnection(String), server(Int), rateLimited(retryAfter: Double?)
 }
 
 /// Receives the moments the user should hear about. The app implements it with local notifications.
 public protocol AlertSink: Sendable {
     func permissionRequested(_ p: Permission) async
     func permissionResolved(id: String) async
-    func turnCompleted(sessionTitle: String?) async
+    func turnCompleted(sessionID: String, sessionTitle: String?) async
+    /// After every authoritative snapshot: alerts for requests no longer pending are stale and should go away.
+    func reconcile(pending: Set<String>) async
 }
+
+public extension AlertSink { func reconcile(pending _: Set<String>) async {} }
 
 public protocol Pacing: Sendable { func sleep(_ seconds: Double) async }
 public struct RealPacing: Pacing { public init() {}; public func sleep(_ s: Double) async {
@@ -44,16 +48,23 @@ public final class AppStore {
     private let alerts: (any AlertSink)?
     private let pacing: any Pacing
     private let clock: @Sendable () -> Date
-    private let notificationsAuthorized: @Sendable () async -> Bool
+    private let capabilityProvider: @Sendable () async -> DeviceCapabilities
+    private let surface: (@Sendable (SurfaceSnapshot, Snapshot?, LabelMode) async -> Void)?
     private var runTask: Task<Void, Never>?
-    private var refreshPending = false
+    private var refreshTask: Task<Void, Never>?
+    private var latest: Snapshot?
+    public private(set) var labelMode: LabelMode = .name
     private var knownPending: Set<String> = []
     private var attempts = 0
+    private var retryAfter: Double?
+    public private(set) var reconnectAttempts = 0
     private static let cursorKey = "vector.lastSeq"
 
     public init(auth: SessionAuth, defaults: UserDefaults = .standard, alerts: (any AlertSink)? = nil, pacing: any Pacing = RealPacing(),
-                clock: @escaping @Sendable () -> Date = { Date() }, notificationsAuthorized: @escaping @Sendable () async -> Bool = { false }) {
-        self.notificationsAuthorized = notificationsAuthorized
+                clock: @escaping @Sendable () -> Date = { Date() }, capabilities: @escaping @Sendable () async -> DeviceCapabilities = { .none },
+                surface: (@Sendable (SurfaceSnapshot, Snapshot?, LabelMode) async -> Void)? = nil) {
+        self.capabilityProvider = capabilities
+        self.surface = surface
         self.auth = auth
         self.defaults = defaults
         self.alerts = alerts
@@ -89,6 +100,8 @@ public final class AppStore {
     public func stop() {
         runTask?.cancel()
         runTask = nil
+        refreshTask?.cancel()
+        refreshTask = nil
         if connection == .live || connection == .stale || connection == .connecting {
             connection = .offline(.noNetwork)
         }
@@ -111,6 +124,8 @@ public final class AppStore {
         lastSeq = 0
         defaults.removeObject(forKey: Self.cursorKey)
         connection = .unpaired
+        latest = nil
+        publishSurface()
     }
 
     // MARK: main loop
@@ -124,6 +139,7 @@ public final class AppStore {
                 let items = try await api.items(since: lastSeq)
                 await announceCapabilities(api)
                 attempts = 0
+                reconnectAttempts = 0
                 connection = .live
                 lastHeartbeat = clock()
                 for try await item in items {
@@ -144,8 +160,12 @@ public final class AppStore {
                     return
                 }
             }
+            publishSurface()
             attempts += 1
-            await pacing.sleep(Self.backoff(attempts))
+            reconnectAttempts = attempts
+            let wait = max(Self.backoff(attempts), min(retryAfter ?? 0, 300))
+            retryAfter = nil
+            await pacing.sleep(wait)
         }
     }
 
@@ -166,7 +186,7 @@ public final class AppStore {
         case APIError.unavailable: connection = .offline(.daemonUnavailable)
         case let APIError.server(c): connection = .offline(.server(c))
         case let APIError.transport(m): connection = .offline(.secureConnection(m))
-        case APIError.rateLimited: connection = .offline(.daemonUnavailable)
+        case let APIError.rateLimited(r): connection = .offline(.rateLimited(retryAfter: r)); retryAfter = r
         default: connection = .offline(.macUnreachable)
         }
         return false
@@ -176,13 +196,25 @@ public final class AppStore {
     /// the arbiter sees no deliverable device and never holds a request for the phone (spec §0.1, `PUT /push/capabilities`).
     /// Best effort: a failure here must not stop the stream.
     func announceCapabilities(_ api: APIClient) async {
-        let caps = await Capabilities(notificationsAuthorized: notificationsAuthorized(), timeSensitiveAllowed: false, activitiesEnabled: false,
-                                      frequentPushesEnabled: false, apnsRegistered: false, remoteActivityAvailable: false, foregroundStream: true)
+        let d = await capabilityProvider()
+        let caps = Capabilities(
+            notificationsAuthorized: d.notificationsAuthorized,
+            timeSensitiveAllowed: d.timeSensitiveAllowed,
+            activitiesEnabled: d.activitiesEnabled,
+            frequentPushesEnabled: d.frequentPushesEnabled,
+            apnsRegistered: d.apnsRegistered,
+            remoteActivityAvailable: d.remoteActivityAvailable,
+            foregroundStream: true
+        )
         let _: Ack? = try? await api.call("PUT", "/push/capabilities", body: caps)
     }
 
     private func reconcile(_ api: APIClient) async throws {
         let snap: Snapshot = try await api.call("GET", "/snapshot")
+        // the daemon's privacy choice for labels on the Lock Screen applies to every device surface; best effort, default is the daemon's (`name`)
+        if let st: SettingsView = try? await api.call("GET", "/settings") {
+            labelMode = st.privacy.liveActivityLabels
+        }
         apply(snap)
         if lastSeq == 0 || lastSeq > snap.lastSeq {
             setCursor(snap.lastSeq)
@@ -199,6 +231,8 @@ public final class AppStore {
         pending = fresh
         health = s.health
         lastSnapshotAt = clock()
+        latest = s
+        publishSurface()
         if let alerts {
             Task { for p in newOnes {
                 await alerts.permissionRequested(p)
@@ -206,6 +240,27 @@ public final class AppStore {
                 await alerts.permissionResolved(id: g)
             } }
         }
+    }
+
+    /// Writes the privacy-safe snapshot for widgets and the Live Activity from the latest authoritative state and the connection.
+    func publishSurface() {
+        guard let surface else { return }
+        let now = clock()
+        let snap = latest.map { SurfaceSnapshot.make(from: $0, link: connection, now: now, labelMode: labelMode) }
+            ?? SurfaceSnapshot(
+                generatedAt: now,
+                link: .init(connection),
+                health: .unknown,
+                sessions: 0,
+                working: 0,
+                attention: 0,
+                approvals: 0,
+                label: nil,
+                lastSeq: lastSeq
+            )
+        let l = latest
+        let mode = labelMode
+        Task { await surface(snap, l, mode) }
     }
 
     private func setCursor(_ seq: Int64) {
@@ -239,9 +294,10 @@ public final class AppStore {
             if Self.relevant(e.type) {
                 await refresh(api)
             }
-            if e.type == "turn.completed", let alerts {
-                let title = sessions.first { $0.id == e.sessionID }?.title
-                await alerts.turnCompleted(sessionTitle: title)
+            // only a fresh turn is worth a sound: replayed history after a reconnect is silent
+            if e.type == "turn.completed", let alerts, let sid = e.sessionID, clock().timeIntervalSince(e.occurredAt.date) < 120 {
+                let s = sessions.first { $0.id == sid }
+                await alerts.turnCompleted(sessionID: sid, sessionTitle: s?.projectName ?? s?.title)
             }
         }
     }
@@ -251,14 +307,22 @@ public final class AppStore {
     }
 
     /// Coalesces bursts: while a refresh runs, further events only mark it dirty.
+    /// Debounced: any number of events inside the window cost one snapshot fetch. Without this a backlog replay (hundreds of events after
+    /// a long absence) refetched the snapshot per event, hit the daemon's 60 requests/minute limit and starved real actions such as Deny.
+    static let refreshWindow: Double = 1.0
+
     private func refresh(_ api: APIClient) async {
-        if refreshPending {
-            return
-        }
-        refreshPending = true
-        defer { refreshPending = false }
-        if let snap: Snapshot = try? await api.call("GET", "/snapshot") {
-            apply(snap)
+        guard refreshTask == nil else { return }
+        refreshTask = Task { [weak self] in
+            guard let self else { return }
+            await pacing.sleep(Self.refreshWindow)
+            if Task.isCancelled {
+                return
+            }
+            refreshTask = nil
+            if let snap: Snapshot = try? await api.call("GET", "/snapshot") {
+                apply(snap)
+            }
         }
     }
 

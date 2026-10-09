@@ -2,4 +2,4 @@
 --indent 4
 --maxwidth 160
 --exclude **/.build,**/*.generated.swift
---disable trailingCommas,redundantSelf,wrapMultilineStatementBraces
+--disable trailingCommas,redundantSelf,wrapMultilineStatementBraces,preferKeyPath

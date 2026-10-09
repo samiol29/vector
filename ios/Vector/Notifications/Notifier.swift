@@ -13,6 +13,9 @@ final class Notifier: NSObject, AlertSink, UNUserNotificationCenterDelegate, @un
     /// Set by the app model: (permission id, decision kind) from a notification action.
     var handler: (@Sendable (String, DecisionKind) async -> Void)?
     var onOpenPermission: (@Sendable (String) -> Void)?
+    var onOpenLink: (@Sendable (URL) -> Void)?
+    private let seen = NSLock()
+    private var alerted: Set<String> = []
 
     private var center: UNUserNotificationCenter {
         .current()
@@ -46,12 +49,16 @@ final class Notifier: NSObject, AlertSink, UNUserNotificationCenterDelegate, @un
     // MARK: AlertSink
 
     func permissionRequested(_ p: Permission) async {
+        // one alert per request: a later snapshot that still lists it must not ring again
+        let first = seen.withLock { alerted.insert(p.id).inserted }
+        guard first, p.state == .pending, p.expiresAt.date > Date() else { return }
         let c = UNMutableNotificationContent()
         let project = p.projectName ?? "Claude Code"
         c.title = "Permission needed · \(project)"
         c.body = "\(p.toolName): \(Self.summary(p))"
         c.categoryIdentifier = Self.permissionCategory
-        c.userInfo = ["permission_id": p.id]
+        c.userInfo = ["permission_id": p.id, "url": "vector://permissions/\(p.id)"]
+        c.badge = nil
         c.sound = .default
         c.threadIdentifier = p.sessionID
         try? await center.add(UNNotificationRequest(identifier: "perm-\(p.id)", content: c, trigger: nil))
@@ -59,13 +66,27 @@ final class Notifier: NSObject, AlertSink, UNUserNotificationCenterDelegate, @un
 
     func permissionResolved(id: String) async {
         center.removeDeliveredNotifications(withIdentifiers: ["perm-\(id)"])
+        center.removePendingNotificationRequests(withIdentifiers: ["perm-\(id)"])
     }
 
-    func turnCompleted(sessionTitle: String?) async {
+    /// Foreground reconciliation: anything delivered for a request that is no longer pending is stale and is removed.
+    func reconcile(pending: Set<String>) async {
+        let delivered = await center.deliveredNotifications()
+        let stale = delivered.map(\.request.identifier).filter { $0.hasPrefix("perm-") && !pending.contains(String($0.dropFirst(5))) }
+        if !stale.isEmpty {
+            center.removeDeliveredNotifications(withIdentifiers: stale)
+        }
+        try? await center.setBadgeCount(pending.count)
+    }
+
+    func turnCompleted(sessionID: String, sessionTitle: String?) async {
         let c = UNMutableNotificationContent()
         c.title = "Claude finished"
-        c.body = sessionTitle ?? "A session is ready for you."
-        try? await center.add(UNNotificationRequest(identifier: "turn-\(UUID().uuidString)", content: c, trigger: nil))
+        c.body = sessionTitle.map { String($0.prefix(60)) } ?? "A session is ready for you."
+        c.userInfo = ["url": "vector://sessions"]
+        c.threadIdentifier = sessionID
+        // one entry per session: a newer "finished" replaces the older one instead of stacking
+        try? await center.add(UNNotificationRequest(identifier: "turn-\(sessionID)", content: c, trigger: nil))
     }
 
     static func summary(_ p: Permission) -> String {
@@ -86,11 +107,17 @@ final class Notifier: NSObject, AlertSink, UNUserNotificationCenterDelegate, @un
     }
 
     func userNotificationCenter(_: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        guard let id = response.notification.request.content.userInfo["permission_id"] as? String else { return }
+        let info = response.notification.request.content.userInfo
+        guard let id = info["permission_id"] as? String, id.count == 26 else {
+            if let u = info["url"] as? String, let url = URL(string: u) {
+                onOpenLink?(url)
+            }
+            return
+        }
         switch response.actionIdentifier {
-        case Self.denyAction: await handler?(id, .deny)
+        case Self.denyAction: await handler?(id, .deny) // device key, no Face ID
         case Self.denyInterruptAction: await handler?(id, .denyInterrupt)
-        default: onOpenPermission?(id)
+        default: onOpenPermission?(id) // Review and a plain tap open the request; Allow never happens here
         }
     }
 }

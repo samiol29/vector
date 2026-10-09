@@ -86,6 +86,7 @@ var rules = []rule{
 	{pkg: "canonjson", noThirdParty: true, allowOnly: []string{}, why: "canonical JSON is shared with the Swift client and must stay dependency-free"},
 	{pkg: "claude/minimize", noThirdParty: true, allowOnly: []string{"canonjson", "redact"}, why: "minimisation is a pure function of the tool input"},
 	{pkg: "platform/darwin", noThirdParty: true, allowOnly: []string{}, why: "the macOS boundary (launchd, Keychain, Tailscale CLI) is stdlib-only and knows nothing of events, sessions, the store or the API; the daemon and CLI inject it"},
+	{pkg: "qr", noThirdParty: true, allowOnly: []string{}, why: "the QR encoder is a stdlib-only leaf used by the pairing command"},
 	{pkg: "runlock", noThirdParty: true, thirdPartyOK: []string{"golang.org/x/sys/unix"}, allowOnly: []string{}, why: "the single-instance lock is a leaf shared by the daemon and the CLI"},
 	{pkg: "claude/settings", noThirdParty: true, allowOnly: []string{}, why: "the settings merge edits one JSON file and depends on nothing else"},
 	{pkg: "claude/adapter", noThirdParty: true, allowOnly: []string{"claude/minimize", "events", "ipc"}, why: "the adapter interface sees only events, minimised input and shim metadata"},

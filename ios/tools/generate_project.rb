@@ -14,18 +14,22 @@ app_group = proj.main_group.new_group('Vector', 'Vector')
 tests_group = proj.main_group.new_group('VectorTests', 'VectorTests')
 
 app = proj.new_target(:application, 'Vector', :ios, '18.0')
+widgets = proj.new_target(:app_extension, 'VectorWidgets', :ios, '18.0')
+nse = proj.new_target(:app_extension, 'VectorNotificationService', :ios, '18.0')
 tests = proj.new_target(:unit_test_bundle, 'VectorTests', :ios, '18.0')
 
 # local package
 pkg = proj.new(Xcodeproj::Project::Object::XCLocalSwiftPackageReference)
 pkg.relative_path = 'Packages/VectorKit'
 proj.root_object.package_references << pkg
-dep = proj.new(Xcodeproj::Project::Object::XCSwiftPackageProductDependency)
-dep.product_name = 'VectorKit'
-app.package_product_dependencies << dep
-bf = proj.new(Xcodeproj::Project::Object::PBXBuildFile)
-bf.product_ref = dep
-app.frameworks_build_phase.files << bf
+[app, widgets, nse].each do |t|
+  dep = proj.new(Xcodeproj::Project::Object::XCSwiftPackageProductDependency)
+  dep.product_name = 'VectorKit'
+  t.package_product_dependencies << dep
+  bf = proj.new(Xcodeproj::Project::Object::PBXBuildFile)
+  bf.product_ref = dep
+  t.frameworks_build_phase.files << bf
+end
 
 Dir.glob(File.join(root, 'Vector/**/*.swift')).sort.each do |f|
   rel = f.sub(File.join(root, 'Vector') + '/', '')
@@ -35,10 +39,16 @@ Dir.glob(File.join(root, 'Vector/**/*.swift')).sort.each do |f|
   app.add_file_references([g.new_file(File.basename(f))])
 end
 Dir.glob(File.join(root, 'VectorTests/*.swift')).sort.each { |f| tests.add_file_references([tests_group.new_file(File.basename(f))]) }
+widgets_group = proj.main_group.new_group('VectorWidgets', 'VectorWidgets')
+nse_group = proj.main_group.new_group('VectorNotificationService', 'VectorNotificationService')
+Dir.glob(File.join(root, 'VectorWidgets/*.swift')).sort.each { |f| widgets.add_file_references([widgets_group.new_file(File.basename(f))]) }
+Dir.glob(File.join(root, 'VectorNotificationService/*.swift')).sort.each { |f| nse.add_file_references([nse_group.new_file(File.basename(f))]) }
+widgets_group.new_file('Info.plist'); widgets_group.new_file('VectorWidgets.entitlements')
+nse_group.new_file('Info.plist'); nse_group.new_file('VectorNotificationService.entitlements')
 app_group.new_file('Info.plist')
 app_group.new_file('Vector.entitlements')
 
-[app, tests].each do |t|
+[app, tests, widgets, nse].each do |t|
   t.build_configurations.each do |c|
     c.base_configuration_reference = cfg
     s = c.build_settings
@@ -56,16 +66,36 @@ end
 app.build_configurations.each do |c|
   s = c.build_settings
   s['PRODUCT_NAME'] = 'Vector'
-  s['PRODUCT_BUNDLE_IDENTIFIER'] = '$(PRODUCT_BUNDLE_IDENTIFIER)'
+  s['PRODUCT_BUNDLE_IDENTIFIER'] = '$(APP_BUNDLE_ID)'
   s['INFOPLIST_FILE'] = 'Vector/Info.plist'
   s['CODE_SIGN_ENTITLEMENTS'] = 'Vector/Vector.entitlements'
   s['ASSETCATALOG_COMPILER_APPICON_NAME'] = ''
   s['LD_RUNPATH_SEARCH_PATHS'] = '$(inherited) @executable_path/Frameworks'
 end
+{ widgets => ['VectorWidgets', 'widgets'], nse => ['VectorNotificationService', 'nse'] }.each do |t, (dir, suffix)|
+  t.build_configurations.each do |c|
+    s = c.build_settings
+    s['PRODUCT_NAME'] = dir
+    s['PRODUCT_BUNDLE_IDENTIFIER'] = "$(APP_BUNDLE_ID).#{suffix}"
+    s['INFOPLIST_FILE'] = "#{dir}/Info.plist"
+    s['CODE_SIGN_ENTITLEMENTS'] = "#{dir}/#{dir}.entitlements"
+    s['SKIP_INSTALL'] = 'YES'
+    s['LD_RUNPATH_SEARCH_PATHS'] = '$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks'
+    s['APPLICATION_EXTENSION_API_ONLY'] = 'YES'
+  end
+end
+app.add_dependency(widgets)
+app.add_dependency(nse)
+embed = app.new_copy_files_build_phase('Embed Foundation Extensions')
+embed.symbol_dst_subfolder_spec = :plug_ins
+[widgets, nse].each do |t|
+  f = embed.add_file_reference(t.product_reference)
+  f.settings = { 'ATTRIBUTES' => ['RemoveHeadersOnCopy'] }
+end
 tests.build_configurations.each do |c|
   s = c.build_settings
   s['PRODUCT_NAME'] = 'VectorTests'
-  s['PRODUCT_BUNDLE_IDENTIFIER'] = '$(PRODUCT_BUNDLE_IDENTIFIER).tests'
+  s['PRODUCT_BUNDLE_IDENTIFIER'] = '$(APP_BUNDLE_ID).tests'
   s['BUNDLE_LOADER'] = '$(TEST_HOST)'
   s['TEST_HOST'] = '$(BUILT_PRODUCTS_DIR)/Vector.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Vector'
   s['GENERATE_INFOPLIST_FILE'] = 'YES'
@@ -78,6 +108,8 @@ proj.save
 # a shared scheme with the test target
 scheme = Xcodeproj::XCScheme.new
 scheme.add_build_target(app)
+scheme.add_build_target(widgets)
+scheme.add_build_target(nse)
 scheme.add_test_target(tests)
 scheme.set_launch_target(app)
 scheme.save_as(path, 'Vector', true)
