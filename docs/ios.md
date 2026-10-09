@@ -97,3 +97,7 @@ Closed-app alerts come from Claude Code's own Remote Control push.
 
 - `BGAppRefreshTask` background refresh (the spec's opportunistic snapshot fetch): no background execution beyond the short grace iOS gives after leaving the app.
 - Remote Live Activity start/update tokens and APNs registration (paid team): represented by `ActivityDriver`, `DeviceCapabilities` and the daemon's existing `/push/*` routes, not wired.
+
+### End-to-end
+
+See `docs/e2e.md`: `make e2e` (real daemon + fakeclaude + software phone) and `make e2e-ios` (this app in the Simulator against the same daemon).

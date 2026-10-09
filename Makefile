@@ -10,7 +10,7 @@ VECTORKIT := ios/Packages/VectorKit
 IOS_DEVICE ?=
 FUZZTIME ?= 60s
 
-.PHONY: help build dev test test-go test-swift test-ios e2e fuzz lint lint-go lint-swift fmt licenses vuln contracts contracts-check release ios-dev ios-testflight clean
+.PHONY: help build dev test test-go test-swift test-ios e2e e2e-ios fuzz lint lint-go lint-swift fmt licenses vuln contracts contracts-check release ios-dev ios-testflight clean
 
 help:
 	@grep -E '^[a-z-]+:' Makefile | grep -v PHONY | cut -d: -f1 | tr '\n' ' '; echo
@@ -33,9 +33,11 @@ test-ios: ## xcodebuild test for the app target (added with the app in phase 14)
 	@test -d ios/Vector.xcodeproj || { echo "ios/Vector.xcodeproj does not exist yet (phase 14)"; exit 1; }
 	xcodebuild test -project ios/Vector.xcodeproj -scheme Vector -destination 'platform=iOS Simulator,name=iPhone 17'
 
-e2e: ## daemon + fakeclaude + fakeapns + iOS Simulator UI tests (phase 16)
-	@test -d test/e2e || { echo "test/e2e does not exist yet (phase 16)"; exit 1; }
-	$(GO) test -tags e2e -count=1 ./test/e2e/...
+e2e: ## real daemon binary + fakeclaude + a software phone (test/e2e); add e2e-ios for the iOS Simulator
+	$(GO) test -tags e2e -count=1 -timeout 15m ./test/e2e/...
+
+e2e-ios: ## the app in the iOS Simulator against the real daemon and fakeclaude (needs Xcode and an iPhone 17 simulator)
+	$(GO) test -tags e2eios -count=1 -timeout 30m -run TestIOSSimulator ./test/e2e/...
 
 fuzz: ## shim, adapter and statement-parser fuzzers, FUZZTIME (default 60s) each
 	@for pkg in $$($(GO) list ./...); do dir=$${pkg#$(MODULE)/}; \

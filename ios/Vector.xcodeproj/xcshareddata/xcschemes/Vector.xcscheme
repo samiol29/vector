@@ -14,7 +14,7 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "8B8F301D7D35B723B6181200"
+               BlueprintIdentifier = "B211C795AE18E79782EA9147"
                BuildableName = "Vector.app"
                BlueprintName = "Vector"
                ReferencedContainer = "container:Vector.xcodeproj">
@@ -28,7 +28,7 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "A346307F0E58DFEE072F8CB4"
+               BlueprintIdentifier = "4540D3BE3B65EE4E17CEFAC5"
                BuildableName = "VectorWidgets.appex"
                BlueprintName = "VectorWidgets"
                ReferencedContainer = "container:Vector.xcodeproj">
@@ -42,7 +42,7 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "7B96BF67FC5A61FA7DE08E7E"
+               BlueprintIdentifier = "2DF483027D238BA3670970CB"
                BuildableName = "VectorNotificationService.appex"
                BlueprintName = "VectorNotificationService"
                ReferencedContainer = "container:Vector.xcodeproj">
@@ -58,7 +58,7 @@
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "8B8F301D7D35B723B6181200"
+            BlueprintIdentifier = "B211C795AE18E79782EA9147"
             BuildableName = "Vector.app"
             BlueprintName = "Vector"
             ReferencedContainer = "container:Vector.xcodeproj">
@@ -69,9 +69,19 @@
             skipped = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "6993E3334F434346C8DD509D"
+               BlueprintIdentifier = "48DBE528FCE2966750174672"
                BuildableName = "VectorTests.xctest"
                BlueprintName = "VectorTests"
+               ReferencedContainer = "container:Vector.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
+         <TestableReference
+            skipped = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "8DA3D71AB4ABF1DE1954F542"
+               BuildableName = "VectorUITests.xctest"
+               BlueprintName = "VectorUITests"
                ReferencedContainer = "container:Vector.xcodeproj">
             </BuildableReference>
          </TestableReference>
@@ -91,7 +101,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "8B8F301D7D35B723B6181200"
+            BlueprintIdentifier = "B211C795AE18E79782EA9147"
             BuildableName = "Vector.app"
             BlueprintName = "Vector"
             ReferencedContainer = "container:Vector.xcodeproj">
@@ -108,7 +118,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "8B8F301D7D35B723B6181200"
+            BlueprintIdentifier = "B211C795AE18E79782EA9147"
             BuildableName = "Vector.app"
             BlueprintName = "Vector"
             ReferencedContainer = "container:Vector.xcodeproj">

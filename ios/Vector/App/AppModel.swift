@@ -32,7 +32,11 @@ final class AppModel {
         let keychain = KeychainStorage(service: "dev.vector.app", accessGroup: nil)
         self.keychain = keychain
         let transport = URLSessionTransport()
-        auth = SessionAuth(storage: keychain, keys: SecureEnclaveKeyFactory(), transport: transport)
+        #if targetEnvironment(simulator)
+            auth = SessionAuth(storage: keychain, keys: SimulatorKeyFactory(), transport: transport) // the Simulator has no Secure Enclave
+        #else
+            auth = SessionAuth(storage: keychain, keys: SecureEnclaveKeyFactory(), transport: transport)
+        #endif
         let notifier = Notifier()
         self.notifier = notifier
         let sink = SurfaceSink(macName: "Mac")

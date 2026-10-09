@@ -27,7 +27,9 @@ public struct URLSessionTransport: HTTPTransport {
     }
 
     private static func check(_ request: URLRequest) throws {
-        guard request.url?.scheme == "https" else { throw APIError.transport("only https endpoints are allowed") }
+        let secure = request.url?.scheme == "https"
+        let loopback = Endpoint.allowsLoopbackHTTP && request.url?.scheme == "http" && Endpoint.isLoopback(request.url?.host ?? "")
+        guard secure || loopback else { throw APIError.transport("only https endpoints are allowed") }
     }
 
     public func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {

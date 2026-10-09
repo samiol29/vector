@@ -528,3 +528,22 @@ func FuzzParse(f *testing.F) {
 		}
 	})
 }
+
+func TestDevPresenceSwitch(t *testing.T) {
+	env := func(v string) config.Env {
+		return func(k string) string { return map[string]string{"VECTOR_DEV_PRESENCE": v}[k] }
+	}
+	o, err := config.ParseRuntime(env("away"))
+	if err != nil && strings.Contains(err.Error(), "release builds") {
+		return // release build: the switch does not exist
+	}
+	if err != nil || o.DevPresence != "away" {
+		t.Fatalf("%+v %v", o, err)
+	}
+	if _, err := config.ParseRuntime(env("sometimes")); err == nil {
+		t.Fatal("bad value accepted")
+	}
+	if o, err := config.ParseRuntime(env("")); err != nil || o.DevPresence != "" {
+		t.Fatal("empty must be off")
+	}
+}

@@ -7,11 +7,14 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"time"
 
+	"github.com/samiol29/vector/internal/auth"
 	"github.com/samiol29/vector/internal/config"
 	"github.com/samiol29/vector/internal/daemon"
 	"github.com/samiol29/vector/internal/health"
 	"github.com/samiol29/vector/internal/platform/darwin"
+	"github.com/samiol29/vector/internal/presence"
 	"github.com/samiol29/vector/internal/runlock"
 )
 
@@ -53,7 +56,15 @@ func (a *app) cmdDaemon(args []string) int {
 	log := slog.New(slog.NewTextHandler(a.err, &slog.HandlerOptions{Level: level}))
 
 	probe := &darwin.Probe{T: a.tailscale(), Target: func() string { return tailscaleTarget(cfg.Listen) }}
-	d, err := daemon.New(daemon.Options{Env: a.env, Version: versionString(), Logger: log, Secrets: a.secrets(paths),
+	var src presence.Source // nil = the real HID idle reading
+	if rt.DevPresence != "" {
+		src = fixedPresence(rt.DevPresence)
+	}
+	secrets := a.secrets(paths)
+	if rt.DevMemorySecrets {
+		secrets = &auth.MemSecrets{}
+	}
+	d, err := daemon.New(daemon.Options{Env: a.env, PresenceSource: src, Version: versionString(), Logger: log, Secrets: secrets,
 		Tailscale: func(ctx context.Context) health.Tailscale { return tailscaleHealth(probe.Info(ctx)) }})
 	if err != nil {
 		a.fail("%v", err)
@@ -86,4 +97,14 @@ func tailscaleTarget(listen string) string {
 		return "http://" + listen
 	}
 	return "http://" + net.JoinHostPort(host, port)
+}
+
+// fixedPresence is the dev-only presence source behind VECTOR_DEV_PRESENCE: "away" reads as a long idle time, "active" as none.
+type fixedPresence string
+
+func (f fixedPresence) Idle(context.Context) (time.Duration, error) {
+	if f == "away" {
+		return 24 * time.Hour, nil
+	}
+	return 0, nil
 }

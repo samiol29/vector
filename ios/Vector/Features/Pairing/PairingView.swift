@@ -26,12 +26,14 @@ struct PairingView: View {
                     TextField("https://your-mac.tailnet.ts.net", text: $endpoint)
                         .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).textContentType(.URL)
                         .focused($focus, equals: .endpoint)
+                        .accessibilityIdentifier("pair.endpoint")
                 }
                 Section("Pairing code") {
                     TextField("XXXXX-XXXXX", text: $code)
                         .textInputAutocapitalization(.characters).autocorrectionDisabled()
-                        .font(.system(.title3, design: .monospaced))
+                        .font(.title3.monospaced())
                         .focused($focus, equals: .code)
+                        .accessibilityIdentifier("pair.code")
                 }
                 Section {
                     Button {
@@ -46,6 +48,7 @@ struct PairingView: View {
                             }; Spacer()
                         }
                     }
+                    .accessibilityIdentifier("pair.submit")
                     .disabled(endpoint.isEmpty || code.filter { $0.isLetter || $0.isNumber }.count != 10 || model.pairing == .working)
                 } footer: {
                     if case let .failed(m) = model.pairing {
@@ -55,6 +58,7 @@ struct PairingView: View {
                             // swiftlint:disable:next line_length
                             "Face ID is asked once, to prove this iPhone holds its approval key. Keys are created in the Secure Enclave and never leave it. The QR code holds only your Mac's address and the one-time code."
                         )
+                        .font(.footnote)
                     }
                 }
             }
