@@ -9,8 +9,9 @@ ALLOWED_LICENSES := MIT,BSD-2-Clause,BSD-3-Clause,Apache-2.0,ISC
 VECTORKIT := ios/Packages/VectorKit
 IOS_DEVICE ?=
 FUZZTIME ?= 60s
+SOAK_DURATION ?= 2m
 
-.PHONY: help build dev test test-go test-swift test-ios e2e e2e-ios fuzz lint lint-go lint-swift fmt licenses vuln contracts contracts-check release ios-dev ios-testflight clean
+.PHONY: help build dev test test-go test-swift test-ios e2e e2e-ios soak perf fuzz lint lint-go lint-swift fmt licenses vuln contracts contracts-check release ios-dev ios-testflight clean
 
 help:
 	@grep -E '^[a-z-]+:' Makefile | grep -v PHONY | cut -d: -f1 | tr '\n' ' '; echo
@@ -38,6 +39,12 @@ e2e: ## real daemon binary + fakeclaude + a software phone (test/e2e); add e2e-i
 
 e2e-ios: ## the app in the iOS Simulator against the real daemon and fakeclaude (needs Xcode and an iPhone 17 simulator)
 	$(GO) test -tags e2eios -count=1 -timeout 30m -run TestIOSSimulator ./test/e2e/...
+
+perf: ## the spec §19 performance budgets (shim p99, ingest-to-SSE p95, RSS, DB size) against the real binaries
+	$(GO) test -tags e2e -count=1 -timeout 10m -run 'TestPerformanceBudgets|TestDaemonListensOnLoopbackOnly' -v ./test/e2e/...
+
+soak: ## fakeclaude at realistic rates for SOAK_DURATION (default 2m; the release gate is SOAK_DURATION=72h)
+	VECTOR_SOAK_DURATION=$(SOAK_DURATION) $(GO) test -tags 'e2e soak' -count=1 -timeout 0 -run '^TestSoak$$' -v ./test/e2e/...
 
 fuzz: ## shim, adapter and statement-parser fuzzers, FUZZTIME (default 60s) each
 	@for pkg in $$($(GO) list ./...); do dir=$${pkg#$(MODULE)/}; \

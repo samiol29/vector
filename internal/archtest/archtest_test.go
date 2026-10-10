@@ -261,3 +261,31 @@ func TestNoShellInvocation(t *testing.T) {
 		return nil
 	})
 }
+
+// §11.3: no code path writes a permission `destination` other than "session" and none emits `setMode` other than acceptEdits. The only
+// producers are the arbiter's decision mapper and the shim-side output validator; any other mention in non-test code fails here.
+func TestPermissionUpdatesAreSessionScopedAndAcceptEditsOnly(t *testing.T) {
+	root := repoRoot(t)
+	producers := map[string]bool{"internal/arbiter/decision.go": true, "internal/ipc/output.go": true}
+	_ = filepath.WalkDir(filepath.Join(root, "internal"), func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") || strings.HasSuffix(p, "_gen.go") {
+			return err
+		}
+		rel, _ := filepath.Rel(root, p)
+		b, _ := os.ReadFile(p)
+		src := string(b)
+		for _, lit := range []string{`"destination"`, `"setMode"`, `"updatedPermissions"`} {
+			if strings.Contains(src, lit) && !producers[rel] && !strings.HasPrefix(rel, "internal/claude/") && !strings.HasPrefix(rel, "internal/archtest/") {
+				t.Errorf("%s mentions %s outside the arbiter and the output validator", rel, lit)
+			}
+		}
+		if producers[rel] {
+			for _, bad := range []string{`"destination": "userSettings"`, `"destination": "localSettings"`, `"destination": "projectSettings"`, `"mode": "bypassPermissions"`, `"mode": "dontAsk"`, `"mode": "plan"`} {
+				if strings.Contains(src, bad) {
+					t.Errorf("%s contains %s", rel, bad)
+				}
+			}
+		}
+		return nil
+	})
+}

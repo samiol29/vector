@@ -38,6 +38,7 @@ func (l *lazyRoutes) Deliverable(ctx context.Context) bool {
 
 type e2e struct {
 	*env
+	stmts map[string][]byte // signed statements by challenge, so a replay is byte-identical
 	ts    *httptest.Server
 	srv   *api.Server
 	sock  string
@@ -144,8 +145,17 @@ func (x *e2e) waitPending() contract.PermissionDetail {
 }
 
 func (x *e2e) postDecision(d contract.PermissionDetail, kind contract.DecisionKind, purpose contract.KeyPurpose) (int, []byte) {
-	st, _ := json.Marshal(map[string]any{"v": 1, "typ": "vector.decision", "device_id": x.phone.id, "key": string(purpose), "request_id": d.Permission.ID, "kind": string(kind),
-		"input_hash": d.Permission.InputHash, "note_sha256": nil, "challenge": d.Challenge.Challenge, "issued_at": time.Now().Unix()})
+	// The statement is cached per (challenge, kind, key): a retry of the same decision is byte-identical (same issued_at), as the app's is.
+	cacheKey := d.Challenge.Challenge + string(kind) + string(purpose)
+	if x.stmts == nil {
+		x.stmts = map[string][]byte{}
+	}
+	st, ok := x.stmts[cacheKey]
+	if !ok {
+		st, _ = json.Marshal(map[string]any{"v": 1, "typ": "vector.decision", "device_id": x.phone.id, "key": string(purpose), "request_id": d.Permission.ID, "kind": string(kind),
+			"input_hash": d.Permission.InputHash, "note_sha256": nil, "challenge": d.Challenge.Challenge, "issued_at": time.Now().Unix()})
+		x.stmts[cacheKey] = st
+	}
 	signer := x.phone.app
 	if purpose == contract.KeyPurposeDevice {
 		signer = x.phone.dev

@@ -172,6 +172,7 @@ type stream struct {
 	t      *testing.T
 	mu     sync.Mutex
 	events []contract.EventEnvelope
+	at     []time.Time // arrival time of events[i]
 	resets []contract.StreamReset
 	beats  int
 	closed chan struct{}
@@ -212,6 +213,7 @@ func (p *phone) stream(lastID string) *stream {
 					var e contract.EventEnvelope
 					if json.Unmarshal([]byte(data), &e) == nil {
 						s.events = append(s.events, e)
+						s.at = append(s.at, time.Now())
 					}
 				case "reset":
 					var r contract.StreamReset
@@ -266,4 +268,16 @@ func (s *stream) resetsSeen() []contract.StreamReset {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]contract.StreamReset(nil), s.resets...)
+}
+
+// arrivals returns each event of the type with the moment the client read it.
+func (s *stream) arrivals(typ string) (evs []contract.EventEnvelope, at []time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, e := range s.events {
+		if e.Type == typ {
+			evs, at = append(evs, e), append(at, s.at[i])
+		}
+	}
+	return
 }
